@@ -1,7 +1,6 @@
-import { assertInInjectionContext } from '@angular/core';
 import type { Observable } from 'rxjs';
 import { noExtraContext, type NoExtraContext } from '../core/mutation-adapter.js';
-import { createMutation } from '../core/mutation.js';
+import { assertInjectionContextUnlessInjector, createMutation } from '../core/mutation.js';
 import type { MutationOptions, MutationRef } from '../core/mutation.types.js';
 import { toAbortablePromise } from '../internal/to-abortable-promise.js';
 
@@ -30,9 +29,7 @@ export interface RxMutationOptions<TInput, TOutput, TError = unknown>
 export function rxMutation<TInput = void, TOutput = unknown, TError = unknown>(
   options: RxMutationOptions<TInput, TOutput, TError>,
 ): MutationRef<TInput, TOutput, TError> {
-  if (!options.injector) {
-    assertInInjectionContext(rxMutation);
-  }
+  assertInjectionContextUnlessInjector(options, rxMutation);
   return createMutation<TInput, TOutput, TError, NoExtraContext>(options, {
     createContext: noExtraContext,
     run: (input, { abortSignal }) =>

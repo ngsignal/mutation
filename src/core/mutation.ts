@@ -141,12 +141,13 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   }
 
   async function runCall(input: TInput): Promise<TOutput> {
+    // Before the call is tracked: nothing between `calls.start()` and the `try` can throw.
+    const extra = adapter.createContext();
     const call = untracked(() => {
       state.update((current) => started(current, input));
       return calls.start(input);
     });
 
-    const extra = adapter.createContext();
     let mutationFnStarted = false;
     try {
       // Untracked: the gate may write `pendingInputs()` ('queue-latest'), then runs `mutationFn`.

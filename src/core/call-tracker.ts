@@ -14,6 +14,11 @@ export interface Call<TInput> {
   abort(reason: unknown): void;
 }
 
+interface ActiveCall {
+  readonly controller: AbortController;
+  readonly removeTask: () => void;
+}
+
 /**
  * A newer call, `reset()` or destroy makes a call no longer the latest; only `reset()` and destroy
  * abort it, or `Call.abort()`. Destroy is only listened to while calls are in flight: an idle mutation leaves nothing
@@ -24,7 +29,7 @@ export function createCallTracker<TInput>(
   destroyRef: DestroyRef,
   signalOptions?: { debugName: string },
 ) {
-  const activeCalls = new Map<Call<TInput>, { controller: AbortController; removeTask: () => void }>();
+  const activeCalls = new Map<Call<TInput>, ActiveCall>();
   let latest: Call<TInput> | undefined;
   let stopListeningToDestroy: (() => void) | undefined;
   const pendingInputs = signal<readonly TInput[]>([], signalOptions);
@@ -49,10 +54,14 @@ export function createCallTracker<TInput>(
     const aborted = Array.from(activeCalls.values());
     activeCalls.clear();
     onActiveCallsChanged();
-    for (const { controller, removeTask } of aborted) {
-      controller.abort(abortedError());
-      removeTask();
+    for (const entry of aborted) {
+      abortEntry(entry, abortedError());
     }
+  }
+
+  function abortEntry({ controller, removeTask }: ActiveCall, reason: unknown): void {
+    controller.abort(reason);
+    removeTask();
   }
 
   return {
@@ -60,6 +69,7 @@ export function createCallTracker<TInput>(
     start(input: TInput): Call<TInput> {
       const controller = new AbortController();
       const removeTask = pendingTasks.add();
+      const entry: ActiveCall = { controller, removeTask };
       const call: Call<TInput> = {
         input,
         abortSignal: controller.signal,
@@ -77,11 +87,10 @@ export function createCallTracker<TInput>(
           // Forgotten before aborting, like abortAll().
           activeCalls.delete(call);
           onActiveCallsChanged();
-          controller.abort(reason);
-          removeTask();
+          abortEntry(entry, reason);
         },
       };
-      activeCalls.set(call, { controller, removeTask });
+      activeCalls.set(call, entry);
       latest = call;
       onActiveCallsChanged();
       return call;

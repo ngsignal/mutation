@@ -19,10 +19,7 @@ import {
   type NoExtraContext,
 } from './mutation-adapter.js';
 import { IDLE, failed, started, succeeded, type MutationState } from './mutation-state.js';
-import type {
-  MutationOptions,
-  MutationRef,
-} from './mutation.types.js';
+import type { MutationCallbackContext, MutationOptions, MutationRef } from './mutation.types.js';
 
 /**
  * Creates a mutation: a write (POST, PUT, PATCH, DELETE) whose state is exposed as signals, the
@@ -98,7 +95,12 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
    * Settles `call`: its state, if it is the latest, then its callbacks. A call aborted by `reset()`
    * or destroy commits nothing: the caller asked to forget it.
    */
-  function commit(call: Call<TInput>, settle: (current: State) => State, notify: (isLatest: boolean) => void): void {
+  function commit(
+    call: Call<TInput>,
+    extra: TExtra,
+    settle: (current: State) => State,
+    notify: (context: MutationCallbackContext & TExtra) => void,
+  ): void {
     call.finish(() => {
       if (call.abortSignal.aborted) {
         return;
@@ -107,7 +109,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       if (isLatest) {
         state.update(settle);
       }
-      notify(isLatest);
+      notify({ ...extra, isLatest });
     });
   }
 
@@ -159,8 +161,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
         return mutationFnStarted || wasNeverSent(reason) ? reason : neverSentError('NotStarted');
       };
       const result = await rejectOnAbort(task, call.abortSignal, abortReason);
-      commit(call, (current) => succeeded(current, result), (isLatest) => {
-        const context = { ...extra, isLatest };
+      commit(call, extra, (current) => succeeded(current, result), (context) => {
         runCallback(() => options.onSuccess?.(result, call.input, context));
         runCallback(() => options.onSettled?.(result, undefined, call.input, context));
       });
@@ -169,10 +170,10 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       if (mutationFnStarted) {
         markMaybeSent(err);
       }
-      commit(call, (current) => failed(current, err as TError), (isLatest) => {
-        const context = { ...extra, isLatest };
-        runCallback(() => options.onError?.(err as TError, call.input, context));
-        runCallback(() => options.onSettled?.(undefined, err as TError, call.input, context));
+      const error = err as TError;
+      commit(call, extra, (current) => failed(current, error), (context) => {
+        runCallback(() => options.onError?.(error, call.input, context));
+        runCallback(() => options.onSettled?.(undefined, error, call.input, context));
       });
       throw err;
     }

@@ -43,13 +43,21 @@ import type {
 export function mutation<TInput = void, TOutput = unknown, TError = unknown>(
   options: MutationOptions<TInput, TOutput, TError>,
 ): MutationRef<TInput, TOutput, TError> {
-  if (!options.injector) {
-    assertInInjectionContext(mutation);
-  }
+  assertInjectionContextUnlessInjector(options, mutation);
   return createMutation<TInput, TOutput, TError, NoExtraContext>(options, {
     createContext: noExtraContext,
     run: (input, call) => options.mutationFn(input, call.abortSignal),
   });
+}
+
+/** Lets `options.injector` stand in for an injection context, the way `resource()` does. */
+export function assertInjectionContextUnlessInjector(
+  options: { injector?: Injector },
+  debugFn: Parameters<typeof assertInInjectionContext>[0],
+): void {
+  if (!options.injector) {
+    assertInInjectionContext(debugFn);
+  }
 }
 
 /** Shared by `mutation()` and its adapters, which check the injection context first. */

@@ -1,7 +1,7 @@
 import { HttpClient, HttpEventType, type HttpResponse } from '@angular/common/http';
-import { Injector, assertInInjectionContext, inject } from '@angular/core';
+import { Injector, inject } from '@angular/core';
 import { filter, map, tap } from 'rxjs/operators';
-import { createMutation } from '../core/mutation.js';
+import { assertInjectionContextUnlessInjector, createMutation } from '../core/mutation.js';
 import { toAbortablePromise } from '../internal/to-abortable-promise.js';
 import { HttpMutationParseError } from './http-mutation-parse-error.js';
 import type { HttpMutationFn, HttpMutationOptions, HttpMutationRef } from './http-mutation.types.js';
@@ -25,9 +25,7 @@ function makeHttpMutationFn(responseType: ResponseType) {
   return function httpMutation<TInput, TOutput, TError>(
     options: HttpMutationOptions<TInput, TOutput, TError, never>,
   ): HttpMutationRef<TInput, TOutput, TError> {
-    if (!options.injector) {
-      assertInInjectionContext(httpMutation);
-    }
+    assertInjectionContextUnlessInjector(options, httpMutation);
     const { request, parse, ...mutationOptions } = options;
     const injector = options.injector ?? inject(Injector);
     const http = injector.get(HttpClient);

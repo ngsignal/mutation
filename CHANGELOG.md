@@ -9,6 +9,8 @@
   debounce before `mutate()`. The delay overlaps the call in flight, so a slow request adds no
   extra wait. A negative, `NaN` or infinite `debounce` throws a `RangeError` when the mutation is
   created. See [Autosaving](./docs/RECIPES.md#autosaving).
+- Fix: with a `debugName`, `isPending`, `isIdle`, `isSuccess` and `isError` are named in Angular
+  DevTools too (`save.isPending`, …), like the other state signals.
 
 ## 0.10.0
 

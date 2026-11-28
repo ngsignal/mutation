@@ -19,7 +19,7 @@ import {
   type NoExtraContext,
 } from './mutation-adapter.js';
 import { IDLE, failed, started, succeeded, type MutationState } from './mutation-state.js';
-import type { MutationCallbackContext, MutationOptions, MutationRef } from './mutation.types.js';
+import type { MutationCallbackContext, MutationOptions, MutationRef, MutationStatus } from './mutation.types.js';
 
 /**
  * Creates a mutation: a write (POST, PUT, PATCH, DELETE) whose state is exposed as signals, the
@@ -76,13 +76,14 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   const value = computed(() => snapshot().value, named('value'));
   const error = computed(() => snapshot().error, named('error'));
   const currentInput = computed(() => state().input, named('input'));
-  const isIdle = computed(() => status() === 'idle');
-  const isSuccess = computed(() => status() === 'success');
-  const isError = computed(() => status() === 'error');
+  const statusIs = (expected: MutationStatus, name: string) => computed(() => status() === expected, named(name));
+  const isIdle = statusIs('idle', 'isIdle');
+  const isSuccess = statusIs('success', 'isSuccess');
+  const isError = statusIs('error', 'isError');
 
   const gate = createConcurrencyGate(options.concurrency);
   const calls = createCallTracker<TInput>(pendingTasks, destroyRef, named('pendingInputs'));
-  const isPending = computed(() => calls.pendingInputs().length > 0);
+  const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
 
   // Back to idle before aborting, so a call that an abort listener starts keeps its state.
   function reset(): void {

@@ -706,12 +706,17 @@ describe('debugName', () => {
       mutation<string, string>({ mutationFn: async (input) => input, debugName: 'save' }),
     );
 
-    expect([m.status, m.value, m.error, m.input, m.pendingInputs].map(debugNameOf)).toEqual([
+    const signals = [m.status, m.value, m.error, m.input, m.pendingInputs, m.isPending, m.isIdle, m.isSuccess, m.isError];
+    expect(signals.map(debugNameOf)).toEqual([
       'save.status',
       'save.value',
       'save.error',
       'save.input',
       'save.pendingInputs',
+      'save.isPending',
+      'save.isIdle',
+      'save.isSuccess',
+      'save.isError',
     ]);
   });
 

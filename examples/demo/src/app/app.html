@@ -20,6 +20,7 @@
     </div>
 
     <nav id="site-nav" [class.open]="menuOpen()">
+      <app-repo-links />
       <!-- Group labels, not headings: the page's <h1> comes first in the document outline. -->
       @for (group of navGroups; track group.heading; let i = $index) {
         <div class="nav-group">

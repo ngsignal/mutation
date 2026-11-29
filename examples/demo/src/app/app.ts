@@ -10,6 +10,7 @@ import {
 } from '@angular/router';
 import { filter, map, startWith, tap } from 'rxjs';
 import { version as libraryVersion } from '@ngsignal/mutation/package.json';
+import { RepoLinks } from './shared/repo-links';
 
 /** The API a demo is about: its page and menu link take that API's color, as on the social preview. */
 type Api = 'mutation' | 'rx' | 'http';
@@ -58,7 +59,7 @@ const NAV_LINKS = NAV_GROUPS.flatMap((group) => group.links);
 
 @Component({
   selector: 'app-root',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet],
+  imports: [RepoLinks, RouterLink, RouterLinkActive, RouterOutlet],
   templateUrl: './app.html',
   styleUrl: './app.css',
   changeDetection: ChangeDetectionStrategy.OnPush,

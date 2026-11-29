@@ -11,7 +11,6 @@ import { expectTypeOf } from 'vitest';
 import {
   abortedAfterSettling,
   concurrencyArb,
-  describeOutcome,
   droppedUnlikeModel,
   expectedFinalState,
   expectedOutcome,
@@ -22,7 +21,7 @@ import {
   stepsArb,
   wrongCallbacks,
 } from '../testing/lifecycle-run';
-import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn, spyOnPendingTasks } from '../testing/mutation';
+import { createDeferred, createMutation, describeOutcome, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn, spyOnPendingTasks } from '../testing/mutation';
 import { mutation } from './mutation';
 import type { MutationRef } from './mutation.types';
 

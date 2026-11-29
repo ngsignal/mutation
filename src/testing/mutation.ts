@@ -1,5 +1,6 @@
 import { PendingTasks } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import type fc from 'fast-check';
 import type { Mock } from 'vitest';
 import { mutation } from '../core/mutation';
 
@@ -60,4 +61,17 @@ export function outcomeAfterATask(promise: Promise<unknown>): Promise<{ resolved
 /** Lets a `'queue'` mutation start the mutationFn of the call at its head, a microtask after `mutate()`. */
 export function queueTurn(): Promise<void> {
   return Promise.resolve();
+}
+
+/** Lets one scheduled request finish, then the calls it unblocks start. */
+export async function settleOne(scheduler: fc.Scheduler): Promise<void> {
+  if (scheduler.count() > 0) await scheduler.waitOne();
+  await nextTask();
+}
+
+/** How a call settled: its value, or its error as `Name: message`. */
+export function describeOutcome(result: PromiseSettledResult<number>): number | string {
+  if (result.status === 'fulfilled') return result.value;
+  const error = result.reason as Error;
+  return `${error.name}: ${error.message}`;
 }

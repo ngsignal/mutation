@@ -1,7 +1,7 @@
 import fc from 'fast-check';
 import { mutationQueue } from '../core/mutation-queue';
 import type { MutationRef } from '../core/mutation.types';
-import { createMutation, nextTask } from './mutation';
+import { createMutation, settleOne } from './mutation';
 
 /** The three mutations sharing the queue: `save` and `archive` write one document, `removeAll` writes them all. */
 export type Writer = 'save' | 'archive' | 'removeAll';
@@ -82,18 +82,13 @@ export function startQueueRun(scheduler: fc.Scheduler) {
     mutations[writer].reset();
   }
 
-  async function settleOne(): Promise<void> {
-    if (scheduler.count() > 0) await scheduler.waitOne();
-    await nextTask();
-  }
-
   return {
     calls,
     async play(steps: readonly Step[]): Promise<void> {
       for (const step of steps) {
         if (step.type === 'mutate') mutate(step);
         else if (step.type === 'reset') reset(step.writer);
-        else await settleOne();
+        else await settleOne(scheduler);
       }
     },
     /** Lets every request finish, then returns how each call settled. */
@@ -124,13 +119,6 @@ export function overlappingConflicts(calls: readonly Call[]): [number, number][]
 /** Ids of the calls that started although reset while queued, or never started although they should have. */
 export function wronglyStarted(calls: readonly Call[]): number[] {
   return calls.filter((call) => (call.startedAt === undefined) !== (call.abortedAs === 'NotStarted')).map((call) => call.id);
-}
-
-/** How a call settled: its value, or its error as `Name: message`. */
-export function describeOutcome(result: PromiseSettledResult<number>): number | string {
-  if (result.status === 'fulfilled') return result.value;
-  const error = result.reason as Error;
-  return `${error.name}: ${error.message}`;
 }
 
 /** How a call should settle, given whether and when it was reset. */

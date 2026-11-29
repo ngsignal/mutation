@@ -1,6 +1,6 @@
 import fc from 'fast-check';
 import type { MutationOptions, MutationRef } from '../core/mutation.types';
-import { createMutation, nextTask } from './mutation';
+import { createMutation, settleOne } from './mutation';
 
 type Concurrency = 'parallel' | 'queue' | 'drop';
 
@@ -124,11 +124,6 @@ export function startLifecycleRun(scheduler: fc.Scheduler, concurrency: Concurre
     mutationRef.reset();
   }
 
-  async function settleOne(): Promise<void> {
-    if (scheduler.count() > 0) await scheduler.waitOne();
-    await nextTask();
-  }
-
   return {
     calls,
     log,
@@ -138,7 +133,7 @@ export function startLifecycleRun(scheduler: fc.Scheduler, concurrency: Concurre
       for (const [index, step] of steps.entries()) {
         if (step.type === 'mutate') mutate(step);
         else if (step.type === 'reset') reset();
-        else await settleOne();
+        else await settleOne(scheduler);
         checkStatus(index);
       }
     },
@@ -153,13 +148,6 @@ export function startLifecycleRun(scheduler: fc.Scheduler, concurrency: Concurre
       return Promise.allSettled(outcomes);
     },
   };
-}
-
-/** How a call settled: its value, or its error as `Name: message`. */
-export function describeOutcome(result: PromiseSettledResult<number>): number | string {
-  if (result.status === 'fulfilled') return result.value;
-  const error = result.reason as Error;
-  return `${error.name}: ${error.message}`;
 }
 
 const isCancelled = (outcome: number | string) => typeof outcome === 'string' && outcome.startsWith('AbortError: ');

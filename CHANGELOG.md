@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.11.0
 
 - Feature: `concurrency: { mode: 'queue-latest', debounce }` waits `debounce` ms after each
   `mutate()` before sending, so an autosave on every keystroke saves once typing pauses. A newer

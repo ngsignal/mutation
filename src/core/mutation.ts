@@ -149,6 +149,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     });
 
     let mutationFnStarted = false;
+    let result: TOutput;
     try {
       // Untracked: the gate may write `pendingInputs()` ('queue-latest'), then runs `mutationFn`.
       const task = untracked(() =>
@@ -162,12 +163,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
         const reason: unknown = call.abortSignal.reason;
         return mutationFnStarted || wasNeverSent(reason) ? reason : neverSentError('NotStarted');
       };
-      const result = await rejectOnAbort(task, call.abortSignal, abortReason);
-      commit(call, extra, (current) => succeeded(current, result), (context) => {
-        runCallback(() => options.onSuccess?.(result, call.input, context));
-        runCallback(() => options.onSettled?.(result, undefined, call.input, context));
-      });
-      return result;
+      result = await rejectOnAbort(task, call.abortSignal, abortReason);
     } catch (err) {
       if (mutationFnStarted) {
         markMaybeSent(err);
@@ -179,6 +175,12 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       });
       throw err;
     }
+    // Out of the `try`: nothing after a successful write can turn it into an error.
+    commit(call, extra, (current) => succeeded(current, result), (context) => {
+      runCallback(() => options.onSuccess?.(result, call.input, context));
+      runCallback(() => options.onSettled?.(result, undefined, call.input, context));
+    });
+    return result;
   }
 
   return {

@@ -113,3 +113,4 @@ Any change to options, returned signals, exported types or semantics:
 - `agent_docs/editing-mutation.md` before touching `src/core/mutation.ts`, `concurrency.ts` or `call-tracker.ts`: lifecycle
   invariants and what to argue in a review
 - `agent_docs/testing.md` before writing or changing tests
+- `.claude/skills/clean-refactoring/SKILL.md` for a refactoring or a review

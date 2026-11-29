@@ -30,8 +30,9 @@ gets a new hook here, not a wrapper around the returned ref.
   its signal: `'NotStarted'` if the call was still queued (`'Replaced'` if replaced), the signal's `'Aborted'` once
   `mutationFn` ran. Only the core rejects on abort: the queue keeps an aborted call's turn and
   skips its task then, and still waits for a real write, so it stays ordered. Each callback runs through `runCallback`: an
-  exception goes to `ErrorHandler`, as in `OutputEmitterRef.emit()`, and must never reach the
-  `catch` of `runCall` (it would turn a successful write into an error).
+  exception goes to `ErrorHandler`, as in `OutputEmitterRef.emit()`, and never changes the call's
+  outcome or skips `onSettled`. The success commit stays after `runCall`'s `try`, never inside it:
+  nothing after a successful write may reach the `catch`.
 - **After destroy** (`destroyRef.destroyed`), `mutate()` rejects with `neverSentError('Destroyed')`
   before touching any signal or calling `mutationFn`. Every `AbortError` comes from
   `abort-error.ts`: `neverSentError()` for a call rejected before `mutationFn` ran (created

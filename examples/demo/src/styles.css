@@ -18,6 +18,7 @@
   --color-border-strong: #cbc3da;
 
   --color-text: #1c1530;
+  --color-primary-hover: #3a3155;
   --color-text-muted: #4e4662;
   --color-text-subtle: #675f7d;
 
@@ -178,14 +179,35 @@ ul li:last-child {
   margin: 0.75rem 0;
 }
 
+/* The page's intro: a lead paragraph marked with its API's color, not a colored box read as an alert */
 .pitch {
   color: var(--color-text-muted);
   font-size: 0.95rem;
-  background: var(--color-accent-bg);
-  border: 1px solid var(--color-accent-border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-left: 3px solid var(--color-accent);
   padding: 0.85rem 1rem;
   border-radius: var(--radius-md);
   margin: 0 0 1.25rem;
+}
+
+/* The home page's opening: what the library is, and how to install it */
+.lede {
+  font-size: 1.05rem;
+  line-height: 1.55;
+  color: var(--color-text);
+  margin: 0 0 0.75rem;
+}
+
+.install {
+  margin: 0 0 1.25rem;
+}
+
+.install code {
+  display: inline-block;
+  font-size: 0.9rem;
+  padding: 0.4rem 0.7rem;
+  user-select: all;
 }
 
 /* Tablets and up: roomier cards, smaller side notes */
@@ -208,10 +230,6 @@ ul li:last-child {
     padding: 0.85rem 1.1rem;
     margin-bottom: 1.5rem;
   }
-}
-
-.pitch code {
-  background: color-mix(in srgb, var(--color-accent) 10%, transparent);
 }
 
 /* Form controls */
@@ -286,8 +304,8 @@ button {
   }
 
   button[type='submit']:hover:not(:disabled) {
-    background: var(--color-accent-strong);
-    border-color: var(--color-accent-strong);
+    background: var(--color-primary-hover);
+    border-color: var(--color-primary-hover);
     color: #fff;
   }
 
@@ -303,9 +321,10 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* The primary action is ink on every page: an API's pink would read as the danger red */
 button[type='submit'] {
-  background: var(--color-accent);
-  border-color: var(--color-accent);
+  background: var(--color-text);
+  border-color: var(--color-text);
   color: #fff;
   font-weight: 600;
 }
@@ -465,6 +484,14 @@ progress {
   margin: 0 0 1rem;
 }
 
+.state > :first-child {
+  margin-top: 0;
+}
+
+.state > app-activity-log:last-child > .log {
+  margin-bottom: 0;
+}
+
 .state dl:last-child,
 .compare > section > dl {
   margin-bottom: 0;
@@ -605,10 +632,23 @@ progress {
   box-shadow: 0 6px 18px rgba(28, 21, 48, 0.18);
 }
 
+/* A bar above the code holds its language and the copy button, which no longer covers the code */
+.code-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.4rem 0.5rem 0.4rem 1.1rem;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.code-language {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #a39cb8;
+}
+
 .code-copy {
-  position: absolute;
-  top: 0.5rem;
-  right: 0.5rem;
   display: grid;
   place-items: center;
   width: 2rem;
@@ -619,7 +659,6 @@ progress {
   border-radius: var(--radius-sm);
   background: #2a2240;
   color: #d7d2e6;
-  box-shadow: 0 0 0 4px var(--color-text);
 }
 
 .code-copy:hover:not(:disabled) {
@@ -649,7 +688,7 @@ progress {
 
 .code-window pre {
   margin: 0;
-  padding: 1rem 3rem 1.1rem 1.1rem;
+  padding: 0.9rem 1.1rem 1.1rem;
   overflow-x: auto;
   font-family: var(--font-mono);
   font-size: 0.82rem;

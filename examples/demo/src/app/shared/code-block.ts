@@ -10,16 +10,19 @@ import { ChangeDetectionStrategy, Component, computed, input, signal } from '@an
 @Component({
   selector: 'app-code-block',
   template: `<div class="code-window">
-    <button type="button" class="code-copy" aria-label="Copy code" (click)="copy()">
-      @if (copied()) {
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
-      } @else {
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="9" y="9" width="12" height="12" rx="2" />
-          <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-        </svg>
-      }
-    </button>
+    <div class="code-bar">
+      <span class="code-language">{{ extracted().isTemplate ? 'Template' : 'TypeScript' }}</span>
+      <button type="button" class="code-copy" aria-label="Copy code" (click)="copy()">
+        @if (copied()) {
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+        } @else {
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="9" width="12" height="12" rx="2" />
+            <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+          </svg>
+        }
+      </button>
+    </div>
     <span class="visually-hidden" role="status">{{ copied() ? 'Code copied' : '' }}</span>
     <pre tabindex="0"><code>@for (token of tokens(); track $index) {<span [class]="token.kind">{{ token.text }}</span>}</code></pre>
   </div>`,
@@ -29,7 +32,7 @@ export class CodeBlock {
   readonly source = input.required<string>();
   readonly region = input('code');
 
-  private readonly extracted = computed(() => extractRegions(this.source(), this.region()));
+  protected readonly extracted = computed(() => extractRegions(this.source(), this.region()));
   protected readonly tokens = computed(() => {
     const { code, isTemplate } = this.extracted();
     return isTemplate ? highlightTemplate(code) : highlightTypeScript(code);

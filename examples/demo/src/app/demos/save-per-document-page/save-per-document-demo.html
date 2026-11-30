@@ -1,6 +1,8 @@
-<button type="button" (click)="edit('A')">Save A</button>
-<button type="button" (click)="edit('B')">Save B</button>
-<button type="button" class="danger" (click)="removeAll.mutate()">Delete all</button>
+<div class="actions">
+  <button type="button" (click)="edit('A')">Save A</button>
+  <button type="button" (click)="edit('B')">Save B</button>
+  <button type="button" class="danger" (click)="removeAll.mutate()">Delete all</button>
+</div>
 <p class="hint">
   Click Save A twice, then Save B; then Save A, then Delete all. Saving A takes 1.5 s, the rest
   0.3 s (artificial delays).

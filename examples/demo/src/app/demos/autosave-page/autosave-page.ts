@@ -5,6 +5,8 @@ import { AutosaveDemo } from './autosave-demo';
 import html from './autosave-demo.html' with { loader: 'text' };
 // @ts-expect-error: imported as text, see text-imports.d.ts
 import ts from './autosave-demo.ts' with { loader: 'text' };
+// @ts-expect-error: imported as text, see text-imports.d.ts
+import guard from './leave-guard.ts' with { loader: 'text' };
 
 @Component({
   selector: 'app-autosave-page',
@@ -15,5 +17,5 @@ import ts from './autosave-demo.ts' with { loader: 'text' };
 export class AutosavePage {
   protected readonly debounceChoices = [0, 300, 500, 1000];
   protected readonly debounce = signal(0);
-  protected readonly code = { ts: ts as string, html };
+  protected readonly code = { ts: ts as string, html, guard: guard as string };
 }

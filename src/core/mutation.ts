@@ -18,6 +18,7 @@ import {
   type MutationAdapterOptions,
   type NoExtraContext,
 } from './mutation-adapter.js';
+import { membershipOf, MutationScope, trackScopeError } from './mutation-scope.js';
 import { IDLE, failed, started, succeeded, type MutationState } from './mutation-state.js';
 import type { MutationCallbackContext, MutationOptions, MutationRef, MutationStatus } from './mutation.types.js';
 
@@ -66,6 +67,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   const destroyRef = injector.get(DestroyRef);
   const pendingTasks = injector.get(PendingTasks);
   const errorHandler = injector.get(ErrorHandler, null);
+  const scope = membershipOf(injector.get(MutationScope, null));
 
   const named = (member: string) =>
     options.debugName === undefined ? undefined : { debugName: `${options.debugName}.${member}` };
@@ -80,14 +82,21 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   const isIdle = statusIs('idle', 'isIdle');
   const isSuccess = statusIs('success', 'isSuccess');
   const isError = statusIs('error', 'isError');
+  const syncScopeError = scope ? trackScopeError(scope, destroyRef) : undefined;
+
+  /** Every state write goes through it, so the scope follows `isError()`. */
+  function updateState(update: (current: State) => State): void {
+    state.update(update);
+    syncScopeError?.(untracked(isError));
+  }
 
   const gate = createConcurrencyGate(options.concurrency);
-  const calls = createCallTracker<TInput>(pendingTasks, destroyRef, named('pendingInputs'));
+  const calls = createCallTracker<TInput>(pendingTasks, destroyRef, named('pendingInputs'), scope);
   const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
 
   // Back to idle before aborting, so a call that an abort listener starts keeps its state.
   function reset(): void {
-    state.set(IDLE);
+    updateState(() => IDLE);
     adapter.onReset?.();
     calls.abortAll();
   }
@@ -108,7 +117,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       }
       const isLatest = calls.isLatest(call);
       if (isLatest) {
-        state.update(settle);
+        updateState(settle);
       }
       notify({ ...extra, isLatest });
     });
@@ -144,7 +153,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     // Before the call is tracked: nothing between `calls.start()` and the `try` can throw.
     const extra = adapter.createContext();
     const call = untracked(() => {
-      state.update((current) => started(current, input));
+      updateState((current) => started(current, input));
       return calls.start(input);
     });
 

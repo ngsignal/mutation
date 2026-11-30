@@ -50,6 +50,12 @@ gets a new hook here, not a wrapper around the returned ref.
   callbacks see it out of `pendingInputs()` / `isPending()` and a `reset()` they call doesn't
   abort its signal; then `commit` writes the signals and runs the callbacks; then its pending
   task is released, so a call a callback starts keeps the app unstable.
+- **`MutationScope`.** `createMutation` resolves the closest scope once, from its injector. A call
+  joins it in `calls.start()` and leaves it exactly when it leaves `activeCalls` (`finish()` before
+  `commit`, or `abortEntry()`), never with the pending task: the scope's `isPending()` must flip with
+  the mutation's, before the callbacks, or an `onSuccess` that navigates would be blocked by its own
+  call's guard. Every `state` write goes through `updateState()`, which reports `isError()` to the
+  scope's `hasError()`: a direct `state.set()` would leave it stale.
 - **`PendingTasks`.** Each call adds a task (`calls.start()`), released by `call.finish()` once
   the callbacks have run, or earlier by `reset()` / destroy. A superseded call keeps its task
   until it settles. A leaked task means `ApplicationRef.isStable` never fires and SSR hangs.

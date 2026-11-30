@@ -122,6 +122,9 @@ readonly uploadAvatar = httpMutation<File, User>({
   mutation can drive a whole list.
 - **Safe rollbacks**: `reset()` or destroy aborts the calls in flight, and `wasNeverSent(error)`
   tells whether a write may have reached the server.
+- **Leave-page guard**: `provideMutationScope()` in a route's providers, and
+  `inject(MutationScope)` tells a `canDeactivate` guard whether writes are pending (debounced ones
+  included) or failed. Optionally guards closing the tab too.
 - **Typed state**: `snapshot()` as a discriminated union for `@switch`, `hasValue()` as a type
   guard.
 - **SSR-ready, no dependencies**: calls in flight hold `PendingTasks`. RxJS and

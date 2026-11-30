@@ -30,7 +30,7 @@ npm run test:rxjs6      # suite on RxJS 6 (CI job rxjs-compat), see agent_docs/t
 ## Layout
 
 ```
-src/index.ts                     # main entry `@ngsignal/mutation`: mutation(), mutationQueue(), wasNeverSent() and their types only
+src/index.ts                     # main entry `@ngsignal/mutation`: mutation(), mutationQueue(), wasNeverSent(), the mutation scope and their types only
 src/core/mutation.ts             # mutation() and createMutation(), the machinery its adapters share
 src/core/mutation-adapter.ts     # createMutation()'s adapter contract, not exported
 src/core/mutation.types.ts       # public types, shipped as .d.ts: changing them is an API change
@@ -39,6 +39,7 @@ src/core/mutation-queue.ts       # mutationQueue(), exported, and the write queu
 src/core/call-tracker.ts         # mutation()'s calls in flight and latest call, not exported
 src/core/mutation-state.ts       # mutation()'s state and its pure transitions, not exported
 src/core/abort-error.ts          # neverSentError(), abortedError(), not exported; wasNeverSent(), exported
+src/core/mutation-scope.ts       # MutationScope and provideMutationScope(), exported: pending calls per injector subtree
 src/rxjs-interop/index.ts        # entry `@ngsignal/mutation/rxjs-interop`
 src/rxjs-interop/rx-mutation.ts  # rxMutation() and its public types
 src/http/index.ts                # entry `@ngsignal/mutation/http`

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Feature: `provideMutationScope()` and `MutationScope`, to know whether a page has edits not
+  saved yet. Provide a scope in a route's (or a component's) `providers`: every mutation created
+  under it reports to it. `isPending()` is true while one of their calls is in flight, queued or
+  waiting for its `debounce`; `hasError()` while one of them is in error; `whenSettled()` resolves
+  once nothing is pending. A `canDeactivate` guard, functional, a class or a hook on the component,
+  decides what to do: the library takes no side. Scopes nest: a parent scope counts its
+  children's calls and errors. `{ beforeUnload: true }` also asks the browser to confirm closing
+  or reloading the tab while a call is pending. See
+  [Leaving a page while writes are pending](./docs/RECIPES.md#leaving-a-page-while-writes-are-pending).
+
 ## 0.11.0
 
 - Feature: `concurrency: { mode: 'queue-latest', debounce }` waits `debounce` ms after each

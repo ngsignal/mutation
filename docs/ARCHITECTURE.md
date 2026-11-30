@@ -14,6 +14,14 @@ They receive `{ isLatest }` for side effects that should only follow the current
 aborted by `reset()` or destroy run no callback: the caller asked to forget them. Neither does a
 call replaced by `'queue-latest'`: it was never sent.
 
+A `MutationScope` counts calls the way `PendingTasks` does, rather than registering mutations: a
+call joins it when it starts and leaves it with `isPending()`, so an idle mutation leaves no
+reference in the scope, whose route injector outlives the page. A mutation joins its errors
+only while `isError()` is true, and listens to destroy only then. It is resolved through
+dependency injection, like `ErrorHandler`, so nesting follows the injector tree for free. It
+stops at a boolean: confirming, blocking or waiting before leaving a page is an app decision,
+not a primitive's.
+
 ## `httpMutation()` vs `httpResource()`
 
 `httpMutation()` mirrors `httpResource()` on purpose: same request shape.

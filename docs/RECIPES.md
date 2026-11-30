@@ -199,12 +199,84 @@ concurrency: { mode: 'queue-latest', debounce: 500 },
 Each call waits 500 ms after its `mutate()`, and a newer call replaces it meanwhile. The wait
 overlaps the save in flight: a call leaves once both are over. Prefer it to a debounce before
 `mutate()` (`debounceTime()`): the call is pending from the first keystroke, so `isPending()`, a
-"leave the page?" guard and SSR see the edit not saved yet.
+[leave-the-page guard](#leaving-a-page-while-writes-are-pending) and SSR see the edit not saved yet.
 
 Destroying the injection context rejects the call still waiting for its delay (`'NotStarted'`),
 like the save in flight: the last edit is lost. To save on leave, create the mutation in a root
 service (see [Requests that must outlive the component](#requests-that-must-outlive-the-component)):
 the waiting call is then sent once its delay ends.
+
+## Leaving a page while writes are pending
+
+Leaving a route destroys its components, which aborts their writes: an autosave still waiting for
+its `debounce` is lost. A `MutationScope` in the route's `providers` collects the calls of every
+mutation created under it, so a guard can check them without knowing the page:
+
+```ts
+{
+  path: 'invoices/:id',
+  component: InvoiceEditor,
+  providers: [provideMutationScope({ beforeUnload: true })],
+  canDeactivate: [() => {
+    const scope = inject(MutationScope);
+    return !(scope.isPending() || scope.hasError()) || confirm('Your changes are not saved yet. Leave anyway?');
+  }],
+}
+```
+
+`hasError()` covers the write that failed: for the user, an autosave that got a 500 is an edit not
+saved, though a non-idempotent write may have reached the server.
+
+The guard is yours to write. Some variants:
+
+- **Your own dialog**: return its result, a `Promise<boolean>` or an `Observable<boolean>`.
+- **Wait for the writes instead of asking**: `() => inject(MutationScope).whenSettled().then(() => true)`.
+  A request that never settles then blocks the navigation: bound it with a timeout.
+- **Edits not submitted yet**: the scope only knows the writes already passed to `mutate()`.
+  Check the form too, through the component the guard receives:
+
+  ```ts
+  const leaveInvoice: CanDeactivateFn<InvoiceEditor> = (editor) =>
+    !(inject(MutationScope).isPending() || editor.form().dirty()) || confirm('Leave without saving?');
+  ```
+
+### A guard class, or a hook on the component
+
+`inject(MutationScope)` resolves the closest scope of the injector it runs in:
+
+- **A guard class** sees the scope of the injector that creates it. Provide it in the route's
+  `providers` next to the scope: a guard `providedIn: 'root'` would see the root scope, or none.
+
+  ```ts
+  export class LeaveEditorGuard implements CanDeactivate<unknown> {
+    private readonly scope = inject(MutationScope);
+    canDeactivate = () => !this.scope.isPending() || confirm('Leave anyway?');
+  }
+
+  { path: 'invoices/:id', component: InvoiceEditor, providers: [provideMutationScope(), LeaveEditorGuard], canDeactivate: [LeaveEditorGuard] }
+  ```
+
+- **A hook on the component**, called by one generic guard, lets each page decide. It is the only
+  way to read a scope in the component's own `providers`, which a guard can't see:
+
+  ```ts
+  @Component({ providers: [provideMutationScope()], … })
+  export class InvoiceEditor {
+    private readonly scope = inject(MutationScope);
+    canLeave = () => !this.scope.isPending() || confirm('Leave anyway?');
+  }
+
+  export const canLeave: CanDeactivateFn<{ canLeave(): boolean }> = (page) => page.canLeave();
+  ```
+
+### Closing the tab, and the whole app
+
+`{ beforeUnload: true }` also covers closing or reloading the tab while a call is pending. Browsers
+show their own message, only once the user has interacted with the page, and mobile browsers may
+not ask at all: the route guard is the reliable part.
+
+A scope in the root `providers` aggregates the whole app, for a global "Saving…" indicator: nested
+scopes report their calls and errors to it.
 
 ## Choosing settings by HTTP method
 

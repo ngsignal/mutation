@@ -8,10 +8,12 @@ import {
   type HttpProgressEvent,
 } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection, signal, type Signal } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection, runInInjectionContext, signal, type Signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
+import { MutationScope, provideMutationScope } from '../core/mutation-scope';
+import { queueTurn } from '../testing/mutation';
 import { failWith } from '../testing/rxjs';
 import { httpMutation } from './http-mutation';
 import { HttpMutationParseError } from './http-mutation-parse-error';
@@ -896,5 +898,32 @@ describe('cancellation', () => {
 
     await expect(call).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
     expect(req.cancelled).toBe(true);
+  });
+});
+
+describe('under a MutationScope', () => {
+  it('reports an autosave in flight, then a failed one, then its successful retry', async () => {
+    const injector = createEnvironmentInjector([provideMutationScope()], TestBed.inject(EnvironmentInjector));
+    const scope = injector.get(MutationScope);
+    const save = runInInjectionContext(injector, () =>
+      httpMutation<User, User>({
+        request: (user) => ({ method: 'PUT', url: `/api/users/${user.id}`, body: user }),
+        concurrency: 'queue-latest',
+      }),
+    );
+
+    const failed = save.mutate({ id: 1, name: 'Ada' });
+    expect([scope.isPending(), scope.hasError()]).toEqual([true, false]);
+    await queueTurn();
+    httpTesting.expectOne('/api/users/1').flush('down', { status: 503, statusText: 'Unavailable' });
+    await expect(failed).rejects.toBeInstanceOf(HttpErrorResponse);
+    expect([scope.isPending(), scope.hasError()]).toEqual([false, true]);
+
+    const retry = save.mutate({ id: 1, name: 'Ada' });
+    expect([scope.isPending(), scope.hasError()]).toEqual([true, false]);
+    await queueTurn();
+    httpTesting.expectOne('/api/users/1').flush({ id: 1, name: 'Ada' });
+    await retry;
+    expect([scope.isPending(), scope.hasError()]).toEqual([false, false]);
   });
 });

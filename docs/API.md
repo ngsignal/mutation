@@ -6,6 +6,7 @@
 - [Reading the state](#reading-the-state)
 - [Concurrency](#concurrency)
 - [Cancellations](#cancellations)
+- [Mutation scope](#mutation-scope)
 - [rxMutation & httpMutation](#rxmutation--httpmutation)
 
 ## `mutation()`
@@ -183,6 +184,56 @@ skips the writes that may have been applied.
 > [!WARNING]
 > Aborting never undoes a write the server already received: a reset only stops the client
 > from waiting for it.
+
+## Mutation scope
+
+`provideMutationScope(options?)` provides a `MutationScope`, in a route's `providers` or a
+component's. Every mutation created under it reports its calls and errors to it:
+
+| Member          | Type              |                                                                  |
+| --------------- | ----------------- | ---------------------------------------------------------------- |
+| `isPending`     | `Signal<boolean>` | true while a call of a mutation under the scope is pending       |
+| `hasError`      | `Signal<boolean>` | true while a mutation under the scope is in error (`isError()`)  |
+| `whenSettled()` | `Promise<void>`   | resolves once `isPending()` is false, at once if it already is   |
+
+| Option          | Type      |                                                                       |
+| --------------- | --------- | --------------------------------------------------------------------- |
+| `beforeUnload?` | `boolean` | asks the browser to confirm closing or reloading the tab while pending (default `false`) |
+
+```ts
+{
+  path: 'invoices/:id',
+  component: InvoiceEditor,
+  providers: [provideMutationScope({ beforeUnload: true })],
+  canDeactivate: [() => {
+    const scope = inject(MutationScope);
+    return !(scope.isPending() || scope.hasError()) || confirm('Your changes are not saved yet. Leave anyway?');
+  }],
+}
+```
+
+- **Pending** means what each mutation's `isPending()` means: in flight, queued or waiting for its
+  `debounce`, superseded calls included. A call leaves the scope when it leaves `isPending()`,
+  before its callbacks run: an `onSuccess` that navigates away isn't stopped by its own call.
+- **In error** means a mutation's `isError()`: its latest call failed, until its next call starts,
+  its `reset()` or its destroy. A failed autosave is an edit not saved. For a non-idempotent write,
+  though, the server may have applied it: the guard decides.
+- **Which scope.** A mutation joins the closest scope of its injector: the `injector` option when
+  given, else its injection context. A mutation created with a longer-lived `injector`, to outlive
+  the component, isn't in the route's scope: leaving the route doesn't abort it.
+- **Where to read it.** `inject(MutationScope)` resolves the closest scope of the injector it runs
+  in. A functional guard runs in the route's injector: it sees a scope in the route's `providers`,
+  not one in the component's. A guard class resolves it where it is created: provide it in the
+  route's `providers` next to the scope, not in root. A component sees both, so a component that
+  injects the scope can answer the guard itself (`canDeactivate: [(c: Editor) => c.canLeave()]`).
+- **Nesting.** A scope also counts the calls of the scopes nested in it: one in the root
+  `providers` gives an app-wide "Saving…" indicator.
+- **The guard is yours.** The library only tells whether writes are pending. Confirming, blocking
+  or waiting for them is up to the app: see
+  [Leaving a page while writes are pending](./RECIPES.md#leaving-a-page-while-writes-are-pending).
+- **`beforeUnload`.** The browser shows its own message, only after the user has interacted with
+  the page, and may not fire the event on mobile. The listener is only set while a call is
+  pending. Ignored on the server.
 
 ## rxMutation & httpMutation
 

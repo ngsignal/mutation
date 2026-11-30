@@ -1,6 +1,7 @@
 import { Routes } from '@angular/router';
 import { CancellationPage } from './demos/cancellation-page/cancellation-page';
 import { AutosavePage } from './demos/autosave-page/autosave-page';
+import { leaveGuard } from './demos/autosave-page/leave-guard';
 import { ConcurrentPage } from './demos/concurrent-page/concurrent-page';
 import { FormSubmitPage } from './demos/form-submit-page/form-submit-page';
 import { GettingStartedPage } from './demos/getting-started-page/getting-started-page';
@@ -97,6 +98,7 @@ export const routes: Routes = [
       description:
         "Autosaving an Angular document with mutation() and concurrency: 'queue-latest': saves stay in order, overtaken versions skipped, optional debounce.",
     },
+    ...leaveGuard,
   },
   {
     path: 'rename-then-delete',

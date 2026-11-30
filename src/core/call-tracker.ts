@@ -1,5 +1,6 @@
 import { signal, type DestroyRef, type PendingTasks } from '@angular/core';
 import { abortedError } from './abort-error.js';
+import type { ScopeMembership } from './mutation-scope.js';
 
 /** A `mutate()` admitted by the concurrency gate. */
 export interface Call<TInput> {
@@ -17,7 +18,11 @@ export interface Call<TInput> {
 interface ActiveCall {
   readonly controller: AbortController;
   readonly removeTask: () => void;
+  /** Leaves the `MutationScope` the call joined. Called once, when the call leaves `activeCalls`. */
+  readonly leaveScope: () => void;
 }
+
+const noop = () => undefined;
 
 /**
  * A newer call, `reset()` or destroy makes a call no longer the latest; only `reset()` and destroy
@@ -28,6 +33,7 @@ export function createCallTracker<TInput>(
   pendingTasks: PendingTasks,
   destroyRef: DestroyRef,
   signalOptions?: { debugName: string },
+  scope?: Pick<ScopeMembership, 'joinCalls'>,
 ) {
   const activeCalls = new Map<Call<TInput>, ActiveCall>();
   let latest: Call<TInput> | undefined;
@@ -59,7 +65,8 @@ export function createCallTracker<TInput>(
     }
   }
 
-  function abortEntry({ controller, removeTask }: ActiveCall, reason: unknown): void {
+  function abortEntry({ controller, removeTask, leaveScope }: ActiveCall, reason: unknown): void {
+    leaveScope();
     controller.abort(reason);
     removeTask();
   }
@@ -69,12 +76,13 @@ export function createCallTracker<TInput>(
     start(input: TInput): Call<TInput> {
       const controller = new AbortController();
       const removeTask = pendingTasks.add();
-      const entry: ActiveCall = { controller, removeTask };
+      const entry: ActiveCall = { controller, removeTask, leaveScope: scope?.joinCalls() ?? noop };
       const call: Call<TInput> = {
         input,
         abortSignal: controller.signal,
         finish(commit): void {
           if (activeCalls.delete(call)) {
+            entry.leaveScope();
             onActiveCallsChanged();
           }
           try {

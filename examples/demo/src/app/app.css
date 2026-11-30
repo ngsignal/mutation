@@ -10,8 +10,7 @@
 /* Phones first: a compact bar stays at the top, the menu opens below it. */
 
 .layout {
-  max-width: 1180px;
-  margin: 0 auto;
+  min-height: 100vh;
 }
 
 .sidebar {
@@ -109,23 +108,41 @@ nav#site-nav.open {
 .nav-group ul {
   display: flex;
   flex-direction: column;
-  gap: 0.15rem;
 }
 
-/* Reset the global list rows (styles.css): the links carry the layout */
+/*
+ * Reset the global list rows (styles.css): the links carry the layout. The rows' left borders join
+ * into one rail per group, in the color of each demo's API, as the chips on the social preview;
+ * the use cases, which mix APIs, keep a neutral rail.
+ */
 .nav-group li {
   display: block;
   padding: 0;
   border-bottom: none;
+  border-left: 2px solid var(--color-border);
+}
+
+.nav-group li[data-api] {
+  border-left-color: color-mix(in srgb, var(--color-accent) 50%, transparent);
+}
+
+.nav-group li:has(> a.active) {
+  border-left-color: var(--color-accent);
 }
 
 .nav-heading {
-  font-size: 0.75rem;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: var(--color-text-subtle);
   margin: 0 0 0.4rem;
+}
+
+.nav-heading code {
+  font-size: inherit;
+  font-weight: 600;
+  color: var(--color-text-muted);
+  background: none;
+  padding: 0;
 }
 
 nav#site-nav a {
@@ -136,13 +153,8 @@ nav#site-nav a {
   font-size: 1rem;
   text-decoration: none;
   padding: 0.4rem 0.75rem;
-  border-radius: var(--radius-sm);
-  border-left: 2px solid transparent;
-}
-
-/* A pale stripe in the API's color groups its demos, as the chips do on the social preview */
-nav#site-nav a[data-api] {
-  border-left-color: var(--color-accent-border);
+  margin-block: 0.075rem;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
 }
 
 @media (hover: hover) {
@@ -161,7 +173,6 @@ nav#site-nav a.active {
   color: var(--color-text);
   font-weight: 600;
   background: var(--color-accent-bg);
-  border-left-color: var(--color-accent);
 }
 
 main {
@@ -274,7 +285,7 @@ main {
   }
 
   .nav-heading {
-    font-size: 0.7rem;
+    font-size: 0.75rem;
     margin-bottom: 0.5rem;
   }
 
@@ -284,8 +295,11 @@ main {
     padding: 0.4rem 0.6rem;
   }
 
+  /* The sidebar stays on the left edge; on wide screens the page centers in the space left */
   main {
     flex: 1 1 auto;
+    max-width: 62rem;
+    margin: 0 auto;
     padding: 2.25rem 2rem 3rem;
   }
 

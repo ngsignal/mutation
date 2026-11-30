@@ -22,9 +22,10 @@ interface NavLink {
 }
 
 /** The menu, in reading order: the previous and next links at the bottom of a page follow it. */
-const NAV_GROUPS: readonly { heading: string; links: readonly NavLink[] }[] = [
+const NAV_GROUPS: readonly { heading: string; isApi?: true; links: readonly NavLink[] }[] = [
   {
     heading: 'mutation()',
+    isApi: true,
     links: [
       { path: '/', label: 'Getting started', api: 'mutation' },
       { path: '/manual', label: 'Without mutation()', api: 'mutation' },

@@ -2,7 +2,7 @@
   <header class="sidebar">
     <div class="top-bar">
       <p class="brand">
-        <img class="logo" src="favicon.svg" alt="" width="32" height="32" />
+        <img class="logo" src="logo.svg" alt="" width="32" height="32" />
         <span class="brand-text">
           <span class="brand-name"><span class="scope">@ngsignal/</span>mutation</span>
           <span class="version">v{{ libraryVersion }}</span>
@@ -24,13 +24,18 @@
       <!-- Group labels, not headings: the page's <h1> comes first in the document outline. -->
       @for (group of navGroups; track group.heading; let i = $index) {
         <div class="nav-group">
-          <p class="nav-heading" [id]="'nav-group-' + i">{{ group.heading }}</p>
+          <p class="nav-heading" [id]="'nav-group-' + i">
+            @if (group.isApi) {
+              <code>{{ group.heading }}</code>
+            } @else {
+              {{ group.heading }}
+            }
+          </p>
           <ul role="list" [attr.aria-labelledby]="'nav-group-' + i">
             @for (link of group.links; track link.path) {
-              <li>
+              <li [attr.data-api]="link.api">
                 <a
                   [routerLink]="link.path"
-                  [attr.data-api]="link.api"
                   routerLinkActive="active"
                   [routerLinkActiveOptions]="{ exact: true }"
                   ariaCurrentWhenActive="page"

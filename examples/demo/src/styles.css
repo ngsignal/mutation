@@ -424,13 +424,12 @@ progress {
   }
 }
 
-/* A label with its control on one line: "Document [input]" */
+/* Fields stacked in one column: their names share a width, so the controls line up */
 
 .field {
-  display: inline-flex;
+  display: grid;
+  grid-template-columns: 5.5rem auto;
   flex: 1 1 10rem;
-  align-items: center;
-  gap: 0.6rem;
   max-width: 28rem;
 }
 

@@ -1,12 +1,31 @@
-<label>
-  Document
+<div class="actions">
+  <label class="field">
+    Document
+    <!-- #region code -->
+    <input #doc type="text" (input)="save.mutate(doc.value)" />
+    <!-- #endregion -->
+  </label>
   <!-- #region code -->
-  <input #doc type="text" (input)="save.mutate(doc.value)" />
+  <span
+    class="save-status"
+    role="status"
+    [attr.data-status]="save.isPending() ? 'pending' : save.status()"
+  >
+    @if (save.isPending()) {
+      <span class="spinner" aria-hidden="true"></span>
+      Saving…
+    } @else if (save.isSuccess()) {
+      <span aria-hidden="true">✓</span>
+      Saved
+    }
+  </span>
   <!-- #endregion -->
-</label>
+</div>
 <p class="hint">
-  Each keystroke saves the whole document. A save takes 1.5 s (an artificial delay): type a word
-  quickly.
+  Each keystroke saves the whole document{{
+    debounce() > 0 ? ', ' + debounce() + ' ms after the last one' : ''
+  }}. A save takes 1.5 s (an artificial delay):
+  {{ debounce() > 0 ? 'type slowly, then pause.' : 'type a word quickly, then slowly.' }}
 </p>
 
 <section class="state">

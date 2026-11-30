@@ -216,7 +216,8 @@ ul li:last-child {
 
 /* Form controls */
 
-input[type='text'] {
+input[type='text'],
+select {
   font: inherit;
   color: var(--color-text);
   background: var(--color-surface);
@@ -226,6 +227,10 @@ input[type='text'] {
   min-width: 0;
   width: 100%;
   max-width: 22rem;
+}
+
+select {
+  width: auto;
 }
 
 input[type='text']::placeholder {
@@ -408,6 +413,39 @@ progress {
   .spinner {
     animation: none;
   }
+}
+
+/* A label with its control on one line: "Document [input]" */
+
+.field {
+  display: inline-flex;
+  flex: 1 1 10rem;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: 28rem;
+}
+
+.field:has(select) {
+  flex: 0 0 auto;
+}
+
+/* Autosave status next to its field: a spinner while saving, a check once saved */
+
+.save-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  flex: none;
+  min-width: 5.5rem;
+  font-size: 0.9rem;
+}
+
+.save-status[data-status='pending'] {
+  color: var(--color-pending);
+}
+
+.save-status[data-status='success'] {
+  color: var(--color-success);
 }
 
 /* Mutation state inspector */

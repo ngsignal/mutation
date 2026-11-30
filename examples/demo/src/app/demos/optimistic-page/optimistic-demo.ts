@@ -1,10 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, resource } from '@angular/core';
-import { mutation } from '@ngsignal/mutation';
+import { ChangeDetectionStrategy, Component, resource } from '@angular/core';
+import { mutation, mutationQueue, predictedResource, remove, update } from '@ngsignal/mutation';
 import { ActivityLog } from '../../shared/activity-log';
 import { User, createFakeUserServer } from '../../shared/fake-api';
-
-/** What the server does on a rename. */
-const rename = (users: User[], { id, name }: User) => users.map((u) => (u.id === id ? { ...u, name } : u));
 
 @Component({
   selector: 'app-optimistic-demo',
@@ -15,31 +12,30 @@ const rename = (users: User[], { id, name }: User) => users.map((u) => (u.id ===
 export class OptimisticDemo {
   protected readonly server = createFakeUserServer();
 
-  protected readonly users = resource({
-    loader: ({ abortSignal }) => this.server.fetchUsers(abortSignal),
-    defaultValue: [],
-  });
-
   // #region code
+  // One queue per user: a call leaves once the previous one on that user answered.
+  private readonly writes = mutationQueue();
+
   protected readonly deleteUser = mutation<User, void, Error>({
     mutationFn: (user, abortSignal) => this.server.deleteUser(user, abortSignal),
-    onSuccess: (_output, user) => this.users.update((users) => users.filter((u) => u.id !== user.id)),
+    concurrency: { queue: this.writes, key: (user) => user.id },
   });
-  // #endregion
 
-  // #region code
   protected readonly renameUser = mutation<User, User, Error>({
     mutationFn: (user, abortSignal) => this.server.renameUser(user, abortSignal),
-    onSuccess: (renamed) => this.users.update((users) => rename(users, renamed)),
-    concurrency: 'queue',
+    concurrency: { queue: this.writes, key: (user) => user.id },
   });
-  // #endregion
 
-  // #region code
-  protected readonly visibleUsers = computed(() => {
-    const deleting = new Set(this.deleteUser.pendingInputs().map((user) => user.id));
-    const renamed = this.renameUser.pendingInputs().reduce(rename, this.users.value());
-    return renamed.filter((user) => !deleting.has(user.id));
-  });
+  // The only resource the template reads: the calls applied, then the server's answers written in.
+  protected readonly users = predictedResource(
+    resource({
+      loader: ({ abortSignal }) => this.server.fetchUsers(abortSignal),
+      defaultValue: [],
+    }),
+    {
+      key: (user) => user.id,
+      mutations: [update(this.renameUser), remove(this.deleteUser)],
+    },
+  );
   // #endregion
 }

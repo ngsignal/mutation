@@ -10,6 +10,7 @@ import {
   PendingTasks,
 } from '@angular/core';
 import { markMaybeSent, neverSentError, wasNeverSent } from './abort-error.js';
+import { notifyMutationAborted, notifyMutationLanded, notifyMutationSent, notifyMutationSettled } from './call-listeners.js';
 import { createCallTracker, type Call } from './call-tracker.js';
 import { createConcurrencyGate } from './concurrency.js';
 import {
@@ -116,16 +117,20 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
 
   /**
    * Settles `call`: its state, if it is the latest, then its callbacks. A call aborted by `reset()`
-   * or destroy commits nothing: the caller asked to forget it.
+   * or destroy commits nothing: the caller asked to forget it. If it was sent, a view still hears
+   * of it, since the server may have applied it.
    */
   function commit(
     call: Call<TInput>,
-    extra: TExtra,
+    { extra, wasSent }: { extra: TExtra; wasSent: boolean },
     settle: (current: State) => State,
     notify: (context: MutationCallbackContext & TExtra) => void,
   ): void {
     call.finish(() => {
       if (call.abortSignal.aborted) {
+        if (wasSent) {
+          notifyMutationAborted(calls.pendingInputs, call.input);
+        }
         return;
       }
       const isLatest = calls.isLatest(call);
@@ -177,7 +182,13 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       const task = untracked(() =>
         gate.run(() => {
           mutationFnStarted = true;
-          return adapter.run(input, { abortSignal: call.abortSignal, context: extra });
+          notifyMutationSent(calls.pendingInputs, input);
+          const response = adapter.run(input, { abortSignal: call.abortSignal, context: extra });
+          // A side branch, subscribed before the gate: told before a queue lets the next call leave,
+          // with no extra tick on the call itself.
+          const landed = () => notifyMutationLanded(calls.pendingInputs, input);
+          void Promise.resolve(response).then(landed, landed);
+          return response;
         }, call),
       );
       // Aborted before it ran: never sent, with the gate's reason if it gave one ('Replaced').
@@ -191,14 +202,19 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
         markMaybeSent(err);
       }
       const error = err as TError;
-      commit(call, extra, (current) => failed(current, error), (context) => {
+      commit(call, { extra, wasSent: mutationFnStarted }, (current) => failed(current, error), (context) => {
+        notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: false });
         runCallback(() => options.onError?.(error, call.input, context));
         runCallback(() => options.onSettled?.(undefined, error, call.input, context));
       });
       throw err;
     }
-    // Out of the `try`: nothing after a successful write can turn it into an error.
-    commit(call, extra, (current) => succeeded(current, result), (context) => {
+    // Out of the `try`: nothing after a successful write can turn it into an error. Read while the
+    // call is still in flight: `finish()` takes it out.
+    const olderInFlight = calls.olderInFlight(call);
+    commit(call, { extra, wasSent: true }, (current) => succeeded(current, result), (context) => {
+      // Before the callbacks, like the signals: a call they start settles after this one.
+      notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: true, output: result, olderInFlight });
       runCallback(() => options.onSuccess?.(result, call.input, context));
       runCallback(() => options.onSettled?.(result, undefined, call.input, context));
     });

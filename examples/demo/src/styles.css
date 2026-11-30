@@ -787,3 +787,50 @@ progress {
   margin-top: 0;
 }
 
+/*
+ * The maintainer, under the menu: credited on every page. The selectors outweigh the menu links'
+ * scoped styles (app.css), which would turn these links into menu rows.
+ */
+.maintainer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.85rem;
+  color: var(--color-text-subtle);
+}
+
+.maintainer-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+
+nav#site-nav p.maintainer a[href] {
+  display: inline-flex;
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border-radius: 0;
+  font-size: inherit;
+  color: var(--color-text-muted);
+  text-decoration: underline;
+}
+
+nav#site-nav p.maintainer a.maintainer-profile {
+  display: inline-grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  text-decoration: none;
+}
+
+.maintainer-profile svg {
+  width: 1rem;
+  height: 1rem;
+  fill: currentColor;
+}

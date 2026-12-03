@@ -21,7 +21,7 @@ async function waitForSaves(): Promise<boolean> {
 /** The route's scope and guard, spread into its entry in `app.routes.ts`. */
 export const leavingPageRoute = {
   // #region code
-  // Every mutation created under this route reports to the scope, nested scopes included.
+  // Every mutation created under this route reports to the scope.
   providers: [provideMutationScope({ beforeUnload: true })],
   // In an app, pick one: `canDeactivate: [askBeforeLeaving]`. Here the "On leave" field picks.
   canDeactivate: [

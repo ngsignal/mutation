@@ -479,6 +479,49 @@ progress {
   color: var(--color-danger);
 }
 
+/* A tree of scopes drawn in text: scrolls rather than wraps on small screens */
+
+.scope-tree {
+  margin: 1rem 0;
+}
+
+.scope-tree pre {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  line-height: 1.6;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.scope-tree figcaption {
+  margin-top: 0.4rem;
+  font-size: 0.85rem;
+  color: var(--color-text-subtle);
+}
+
+/* A demo's modal dialog (<dialog> opened with showModal()) */
+
+.demo-dialog {
+  width: min(100% - 2rem, 28rem);
+  padding: 1.25rem;
+  color: var(--color-text);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.demo-dialog::backdrop {
+  background: rgb(28 21 48 / 40%);
+}
+
+.demo-dialog h3 {
+  margin-top: 0;
+}
+
 /* Mutation state inspector */
 
 .state dl {

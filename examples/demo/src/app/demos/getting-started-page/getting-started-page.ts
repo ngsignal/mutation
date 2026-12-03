@@ -32,9 +32,7 @@ export class GettingStartedPage {
 
   // No callbacks: the call site awaits mutate().
   // #region delete
-  protected readonly deleteUser = mutation<User, void, Error>({
-    mutationFn: (user, abortSignal) => this.server.deleteUser(user, abortSignal),
-  });
+  protected readonly deleteUser = mutation<User, void, Error>((user, abortSignal) => this.server.deleteUser(user, abortSignal));
   // #endregion
 
   // #region delete

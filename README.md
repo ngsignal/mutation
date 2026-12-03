@@ -59,8 +59,7 @@ export class NewUserComponent {
   private readonly api = inject(UserApi);
   readonly users = signal<User[]>([]);
 
-  readonly createUser = mutation<NewUser, User>({
-    mutationFn: (user, abortSignal) => this.api.createUser(user, abortSignal),
+  readonly createUser = mutation((user: NewUser, abortSignal) => this.api.createUser(user, abortSignal), {
     onSuccess: (created) => this.users.update((list) => [...list, created]),
   });
 

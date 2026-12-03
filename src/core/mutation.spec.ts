@@ -24,6 +24,7 @@ import {
 } from '../testing/lifecycle-run';
 import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn, spyOnPendingTasks } from '../testing/mutation';
 import { mutation } from './mutation';
+import { mutationQueue } from './mutation-queue';
 import type { MutationRef } from './mutation.types';
 
 beforeEach(() => {
@@ -749,4 +750,66 @@ describe('lifecycle properties', () => {
       }),
     );
   }, 30_000);
+});
+
+describe('mutation(fn, options?)', () => {
+  interface User {
+    id: string;
+    name: string;
+  }
+
+  it('runs the function with the input and the abort signal of each call', async () => {
+    const fn = vi.fn((user: User, _abortSignal: AbortSignal) => Promise.resolve({ ...user, name: `${user.name}!` }));
+    const m = TestBed.runInInjectionContext(() => mutation(fn));
+
+    expect(await m.mutate({ id: 'a', name: 'Ada' })).toEqual({ id: 'a', name: 'Ada!' });
+    expect(fn).toHaveBeenCalledWith({ id: 'a', name: 'Ada' }, expect.any(AbortSignal));
+    expect(m.value()).toEqual({ id: 'a', name: 'Ada!' });
+  });
+
+  it('takes the other options as its second argument', async () => {
+    const pending = createDeferred<string>();
+    const onSuccess = vi.fn();
+    const m = TestBed.runInInjectionContext(() => mutation((_: void) => pending.promise, { concurrency: 'drop', onSuccess }));
+
+    const first = m.mutate();
+    await expect(m.mutate()).rejects.toMatchObject({ name: 'AbortError', message: 'Dropped' });
+    pending.resolve('ok');
+    await first;
+
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+  });
+
+  it('takes an injector outside an injection context, and throws without one', async () => {
+    const injector = TestBed.inject(EnvironmentInjector);
+    const m = mutation((title: string) => Promise.resolve(`created:${title}`), { injector });
+
+    expect(await m.mutate('todo')).toBe('created:todo');
+    expect(() => mutation(() => Promise.resolve('ok'))).toThrow(/mutation/);
+  });
+
+  it('infers the types from the function', () => {
+    TestBed.runInInjectionContext(() => {
+      const rename = mutation((user: User, abortSignal) => {
+        expectTypeOf(abortSignal).toEqualTypeOf<AbortSignal>();
+        return Promise.resolve(user);
+      });
+      expectTypeOf(rename).toEqualTypeOf<MutationRef<User, User>>();
+
+      const save = mutation((user: User) => Promise.resolve(user.id), {
+        concurrency: { queue: mutationQueue(), key: (user) => user.id },
+        onSuccess: (id, user) => {
+          expectTypeOf(id).toEqualTypeOf<string>();
+          expectTypeOf(user).toEqualTypeOf<User>();
+        },
+      });
+      expectTypeOf(save).toEqualTypeOf<MutationRef<User, string>>();
+
+      expectTypeOf(mutation(() => Promise.resolve(1))).toEqualTypeOf<MutationRef<void, number>>();
+      expectTypeOf(mutation<User, void, Error>((user) => Promise.resolve(void user.id))).toEqualTypeOf<MutationRef<User, void, Error>>();
+
+      // @ts-expect-error mutationFn is the first argument, not an option
+      mutation(() => Promise.resolve(1), { mutationFn: () => Promise.resolve(2) });
+    });
+  });
 });

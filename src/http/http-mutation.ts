@@ -23,8 +23,11 @@ function makeHttpMutationFn(responseType: ResponseType) {
   // Named so that injection-context errors mention `httpMutation`, for every variant. `never`: each
   // public signature narrows `parse`'s raw body type, which the body satisfies at runtime.
   return function httpMutation<TInput, TOutput, TError>(
-    options: HttpMutationOptions<TInput, TOutput, TError, never>,
+    requestOrOptions: HttpMutationOptions<TInput, TOutput, TError, never>['request'] | HttpMutationOptions<TInput, TOutput, TError, never>,
+    shorthandOptions?: Omit<HttpMutationOptions<TInput, TOutput, TError, never>, 'request'>,
   ): HttpMutationRef<TInput, TOutput, TError> {
+    const options: HttpMutationOptions<TInput, TOutput, TError, never> =
+      typeof requestOrOptions === 'function' ? { ...shorthandOptions, request: requestOrOptions } : requestOrOptions;
     assertInjectionContextUnlessInjector(options, httpMutation);
     const { request, parse, ...mutationOptions } = options;
     const injector = options.injector ?? inject(Injector);
@@ -66,11 +69,12 @@ function makeHttpMutationFn(responseType: ResponseType) {
  *
  * Must run in an injection context, or receive `options.injector`.
  *
+ * Takes the request alone, `httpMutation(request, options?)`, the way `httpResource()` takes its
+ * URL, or the options with `request`.
+ *
  * @example
  * ```ts
- * readonly createUser = httpMutation<CreateUserDto, User>({
- *   request: (dto) => ({ method: 'POST', url: '/api/users', body: dto }),
- * });
+ * readonly createUser = httpMutation<CreateUserDto, User>((dto) => ({ method: 'POST', url: '/api/users', body: dto }));
  * ```
  *
  * @see https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#describing-an-http-request

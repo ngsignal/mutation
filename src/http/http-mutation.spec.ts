@@ -155,6 +155,81 @@ describe('request', () => {
   });
 });
 
+describe('httpMutation(request, options?)', () => {
+  it('sends the described request and resolves with the response body', async () => {
+    const m = TestBed.runInInjectionContext(() =>
+      httpMutation<string, User>((name) => ({ method: 'POST', url: '/api/users', body: { name } })),
+    );
+    expectTypeOf(m).toEqualTypeOf<HttpMutationRef<string, User>>();
+
+    const call = m.mutate('Ada');
+    const req = httpTesting.expectOne('/api/users');
+    expect(req.request.method).toBe('POST');
+    expect(req.request.body).toEqual({ name: 'Ada' });
+    req.flush({ id: 1, name: 'Ada' });
+
+    await expect(call).resolves.toEqual({ id: 1, name: 'Ada' });
+  });
+
+  it('takes the other options as its second argument', async () => {
+    const onSuccess = vi.fn();
+    const m = TestBed.runInInjectionContext(() =>
+      httpMutation((user: User) => ({ method: 'PUT', url: `/api/users/${user.id}`, body: user }), {
+        parse: (raw) => {
+          const user = raw as User;
+          return { ...user, name: user.name.trim() };
+        },
+        onSuccess,
+      }),
+    );
+    expectTypeOf(m).toEqualTypeOf<HttpMutationRef<User, { id: number; name: string }>>();
+
+    const call = m.mutate({ id: 1, name: 'Ada' });
+    httpTesting.expectOne('/api/users/1').flush({ id: 1, name: ' Ada ' });
+    await call;
+
+    expect(onSuccess).toHaveBeenCalledWith({ id: 1, name: 'Ada' }, { id: 1, name: 'Ada' }, { isLatest: true, response: expect.any(HttpResponse) });
+  });
+
+  it('takes an injector outside an injection context, and throws without one', async () => {
+    const injector = TestBed.inject(EnvironmentInjector);
+    const m = httpMutation(() => ({ method: 'POST', url: '/api/logout' }), { injector });
+    expectTypeOf(m.mutate).toBeCallableWith();
+
+    const call = m.mutate();
+    httpTesting.expectOne('/api/logout').flush(null);
+    await call;
+
+    expect(m.status()).toBe('success');
+    expect(() => httpMutation(() => ({ method: 'POST', url: '/api/logout' }))).toThrow(/httpMutation/);
+  });
+
+  it('reads the body of .text(), .blob() and .arrayBuffer() the same way, parse required when the output type differs', async () => {
+    const m = TestBed.runInInjectionContext(() => httpMutation.text((csv: string) => ({ method: 'POST', url: '/api/import', body: csv })));
+    expectTypeOf(m).toEqualTypeOf<HttpMutationRef<string, string>>();
+
+    const call = m.mutate('a,b');
+    const req = httpTesting.expectOne('/api/import');
+    expect(req.request.responseType).toBe('text');
+    req.flush('42 rows imported');
+    await expect(call).resolves.toBe('42 rows imported');
+
+    TestBed.runInInjectionContext(() => {
+      // @ts-expect-error: a Blob body can't resolve a `number` without parse
+      httpMutation.blob<string, number>((id) => ({ method: 'POST', url: `/api/${id}` }));
+      // @ts-expect-error: nor with options lacking parse
+      httpMutation.blob<string, number>((id) => ({ method: 'POST', url: `/api/${id}` }), {});
+      const size = httpMutation.blob<string, number>((id) => ({ method: 'POST', url: `/api/${id}` }), { parse: (blob) => blob.size });
+      expectTypeOf(size).toEqualTypeOf<HttpMutationRef<string, number>>();
+      expectTypeOf(httpMutation.arrayBuffer((id: number) => ({ method: 'POST', url: `/api/exports/${id}` }))).toEqualTypeOf<
+        HttpMutationRef<number, ArrayBuffer>
+      >();
+      // @ts-expect-error: request is the first argument, not an option
+      httpMutation(() => ({ method: 'POST', url: '/api' }), { request: () => ({ method: 'POST', url: '/api' }) });
+    });
+  });
+});
+
 describe('parse', () => {
   it('resolves with the parsed body and infers the output type from parse', async () => {
     const onSuccess = vi.fn();

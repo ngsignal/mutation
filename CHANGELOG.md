@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Feature: `mutation(fn, options?)` and `httpMutation(request, options?)` (`.text()`, `.blob()`,
+  `.arrayBuffer()` too): the mutation function or the request description first, the way
+  `computed()` and `httpResource()` take theirs, the other options second. The options object
+  with `mutationFn` or `request` still works.
 - Feature: `provideMutationScope()` and `MutationScope`, to know whether a page has edits not
   saved yet. Provide a scope in a route's (or a component's) `providers`: every mutation created
   under it reports to it. `isPending()` is true while one of their calls is in flight, queued or

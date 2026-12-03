@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { MutationScope, mutation } from '@ngsignal/mutation';
 import { ActivityLog } from '../../shared/activity-log';
 import { createFakeInvoiceServer } from '../../shared/fake-api';
 
 @Component({
   selector: 'app-invoice-demo',
-  imports: [ActivityLog],
+  imports: [ActivityLog, RouterLink],
   templateUrl: './invoice-demo.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

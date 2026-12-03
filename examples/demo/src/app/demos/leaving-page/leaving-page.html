@@ -1,19 +1,16 @@
 <p class="pitch">
-  Leaving a route destroys its components, which aborts their writes: an edit still waiting for
-  its debounce, or still in flight, is lost. <code>provideMutationScope()</code> in the route's
-  <code>providers</code> collects the calls and errors of every mutation created under it, so
-  one <code>canDeactivate</code> guard covers the whole page without knowing what it contains.
-  The guard itself is app code: ask, block or wait, the library takes no side.
+  <code>provideMutationScope()</code> collects the calls and errors of every mutation created
+  under it. In a route's <code>providers</code>, a <code>canDeactivate</code> guard reads it
+  before leaving the page; in a component's, the component reads its own, e.g. a dialog before
+  closing. Either way, what to do (ask, block or wait) is app code: the library takes no side.
   Source:
-  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/leave-guard.ts">guard</a>
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/leave-guard.ts">route</a>
   ·
-  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/invoice-demo.ts">invoice</a>
-  ·
-  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/nested-demo.ts">nested scopes</a>
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/customer-dialog.ts">component</a>
 </p>
 
 <section>
-  <h2>Ask, or wait for the saves</h2>
+  <h2>On a route: leaving the page</h2>
   <div class="actions">
     <label class="field">
       On leave
@@ -42,20 +39,17 @@
 </section>
 
 <section>
-  <h2>Nested scopes</h2>
+  <h2>On a component: closing a dialog</h2>
   <app-restartable>
     <ng-template>
-      <app-nested-demo />
+      <app-customer-demo />
     </ng-template>
   </app-restartable>
-  <app-code-block [source]="code.documentPanelTs" />
-  <app-code-block [source]="code.documentPanelHtml" />
-  <app-code-block [source]="code.nestedHtml" />
+  <app-code-block [source]="code.dialogTs" />
+  <app-code-block [source]="code.dialogHtml" />
   <aside class="note">
-    <code>inject(MutationScope)</code> resolves the closest scope: the panel's in the panel, the
-    route's in the page. A call counts in its scope and every scope above it, so a scope in a
-    component's <code>providers</code> gives it its own indicator without hiding its writes from
-    the route's guard. A scope in the app's root <code>providers</code> counts every write, for
-    a global “Saving…” indicator.
+    One scope covers both mutations: no need to combine their <code>isPending()</code>. Closing
+    destroys the dialog, which aborts its writes, as leaving a route does. Scopes nest: the
+    dialog's scope also reports to the route's, so the route's guard sees the dialog's writes too.
   </aside>
 </section>

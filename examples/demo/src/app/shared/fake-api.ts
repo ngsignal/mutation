@@ -204,6 +204,29 @@ export function createFakeInvoiceServer() {
   };
 }
 
+/** One customer. Saving its name or its email takes 1.5 s. */
+export function createFakeCustomerServer() {
+  const requests = createRequestLog();
+  const customer = signal({ name: '', email: '' });
+
+  return {
+    requests: requests.entries,
+    customer: customer.asReadonly(),
+
+    saveName: (name: string, abortSignal: AbortSignal): Promise<void> =>
+      requests.track(`PATCH /customers/1 name "${name}"`, abortSignal, async () => {
+        await delay(undefined, 1500, abortSignal);
+        customer.update((current) => ({ ...current, name }));
+      }),
+
+    saveEmail: (email: string, abortSignal: AbortSignal): Promise<void> =>
+      requests.track(`PATCH /customers/1 email "${email}"`, abortSignal, async () => {
+        await delay(undefined, 1500, abortSignal);
+        customer.update((current) => ({ ...current, email }));
+      }),
+  };
+}
+
 export interface Draft {
   docId: 'A' | 'B';
   content: string;

@@ -108,7 +108,7 @@ export const routes: Routes = [
     title: 'Leaving a page',
     data: {
       description:
-        'Guarding an Angular route while writes are pending: provideMutationScope() and a canDeactivate guard that asks, or waits with whenSettled().',
+        "Angular writes still pending: provideMutationScope() for a route's canDeactivate guard, or for a component such as a dialog before it closes.",
     },
     ...leavingPageRoute,
   },

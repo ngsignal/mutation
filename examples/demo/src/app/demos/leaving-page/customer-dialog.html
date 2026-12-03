@@ -1,0 +1,27 @@
+<dialog
+  #dialog
+  class="demo-dialog"
+  aria-labelledby="customer-dialog-title"
+  (cancel)="$event.preventDefault(); close()"
+>
+  <h3 id="customer-dialog-title">Edit customer</h3>
+  <label class="field">
+    Name
+    <input #name type="text" (input)="saveName.mutate(name.value)" />
+  </label>
+  <label class="field">
+    Email
+    <input #email type="email" (input)="saveEmail.mutate(email.value)" />
+  </label>
+  <div class="actions">
+    <!-- #region code -->
+    <span class="save-status" role="status" [attr.data-status]="scope.isPending() ? 'pending' : 'idle'">
+      @if (scope.isPending()) {
+        <span class="spinner" aria-hidden="true"></span>
+        Saving…
+      }
+    </span>
+    <button type="button" (click)="close()">Close</button>
+    <!-- #endregion -->
+  </div>
+</dialog>

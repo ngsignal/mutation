@@ -29,6 +29,19 @@ Coverage must stay at 100%: CI fails on any uncovered line or branch.
   parameter decorators, etc.) anywhere in `src/`. This package is built with plain `tsc`
   (see `tsconfig.build.json`), not `ng-packagr`.
 
+## Commit messages
+
+[Conventional Commits](https://www.conventionalcommits.org/): `type(scope): summary`. A
+squash merge turns the PR title, or its only commit's message, into the commit on `main`: PR
+titles follow the same rules.
+
+- `feat`, `fix`, `perf`: a change to the published library only, as they would bump its
+  version. Scopes follow `src/`: `core`, `http`, `rxjs-interop`.
+- `refactor`, `test`: the library's code or tests, with no change for its users.
+- `docs`: README, `docs/`, the changelog. The demo is documentation too: any change to its
+  pages is `docs(demo)`, a new page or a bug in one included.
+- `build`, `ci`, `chore`: tooling, workflows, dependencies (`chore(deps)`, as Dependabot does).
+
 ## Reporting issues
 
 Open a GitHub issue with a minimal reproduction. If it's about a design decision

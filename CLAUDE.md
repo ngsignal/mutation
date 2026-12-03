@@ -105,6 +105,8 @@ Any change to options, returned signals, exported types or semantics:
 ## Working style
 
 - Smallest diff; match the surrounding style.
+- Commit messages and PR titles follow `CONTRIBUTING.md` (Commit messages): `feat` and `fix`
+  are for the published library only, the demo is `docs(demo)`.
 - Concurrency, cancellation and error semantics are deliberate design decisions: ask
   rather than guess, and say explicitly when a change trades correctness, types, bundle
   size or API surface against each other.

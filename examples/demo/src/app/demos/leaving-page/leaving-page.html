@@ -1,8 +1,7 @@
 <p class="pitch">
-  <code>provideMutationScope()</code> collects the calls and errors of every mutation created
-  under it. In a route's <code>providers</code>, a <code>canDeactivate</code> guard reads it
-  before leaving the page; in a component's, the component reads its own, e.g. a dialog before
-  closing. Either way, what to do (ask, block or wait) is app code: the library takes no side.
+  A <code>MutationScope</code> counts the pending writes and errors of the mutations created under
+  it. Provide one on a route to guard leaving the page, or on a component to guard closing it.
+  What to do then (ask, block or wait) stays your code.
   Source:
   <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/leave-guard.ts">route</a>
   ·
@@ -48,8 +47,26 @@
   <app-code-block [source]="code.dialogTs" />
   <app-code-block [source]="code.dialogHtml" />
   <aside class="note">
-    One scope covers both mutations: no need to combine their <code>isPending()</code>. Closing
-    destroys the dialog, which aborts its writes, as leaving a route does. Scopes nest: the
-    dialog's scope also reports to the route's, so the route's guard sees the dialog's writes too.
+    One scope covers both mutations. Closing destroys the dialog, which aborts its writes, as
+    leaving a route does.
   </aside>
+</section>
+
+<section>
+  <h2>How scopes nest</h2>
+  <figure class="scope-tree">
+    <pre>route                 provideMutationScope()  ← save, saveName, saveEmail
+└ LeavingPage
+  ├ InvoiceDemo       save
+  └ CustomerDemo
+    └ CustomerDialog  provideMutationScope()  ← saveName, saveEmail
+      ├ saveName
+      └ saveEmail</pre>
+    <figcaption>The scopes of this page, and the mutations each one counts.</figcaption>
+  </figure>
+  <p>
+    A mutation joins the closest scope, and each scope reports to the one above it. The dialog's
+    writes count in its scope and in the route's: its Close button sees only them, while the
+    route's guard sees every write of the page.
+  </p>
 </section>

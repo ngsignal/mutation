@@ -1,5 +1,5 @@
 import { inject } from '@angular/core';
-import type { CanDeactivateFn, Route } from '@angular/router';
+import type { Route } from '@angular/router';
 import { MutationScope, provideMutationScope } from '@ngsignal/mutation';
 import type { LeavingPage } from './leaving-page';
 
@@ -18,15 +18,14 @@ async function waitForSaves(): Promise<boolean> {
 }
 // #endregion
 
-/** The page's "On leave" field picks the guard: a demo setting, not something to copy. */
-const leavePage: CanDeactivateFn<LeavingPage> = (page) =>
-  page.onLeave() === 'wait' ? waitForSaves() : askBeforeLeaving();
-
 /** The route's scope and guard, spread into its entry in `app.routes.ts`. */
 export const leavingPageRoute = {
   // #region code
   // Every mutation created under this route reports to the scope, nested scopes included.
   providers: [provideMutationScope({ beforeUnload: true })],
+  // In an app, pick one: `canDeactivate: [askBeforeLeaving]`. Here the "On leave" field picks.
+  canDeactivate: [
+    (page: LeavingPage) => (page.onLeave() === 'wait' ? waitForSaves() : askBeforeLeaving()),
+  ],
   // #endregion
-  canDeactivate: [leavePage],
 } satisfies Pick<Route, 'providers' | 'canDeactivate'>;

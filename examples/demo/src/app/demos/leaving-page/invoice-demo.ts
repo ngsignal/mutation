@@ -13,7 +13,7 @@ export class InvoiceDemo {
   protected readonly server = createFakeInvoiceServer();
 
   // #region code
-  // The route's scope: this component provides none, its mutation reports to the route's.
+  // No scope here: the route's is the closest.
   protected readonly scope = inject(MutationScope);
 
   protected readonly save = mutation(

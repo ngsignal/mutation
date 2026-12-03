@@ -12,8 +12,6 @@ import invoiceTs from './invoice-demo.ts' with { loader: 'text' };
 import guard from './leave-guard.ts' with { loader: 'text' };
 import { NestedDemo } from './nested-demo';
 import nestedHtml from './nested-demo.html' with { loader: 'text' };
-// @ts-expect-error: imported as text, see text-imports.d.ts
-import nestedTs from './nested-demo.ts' with { loader: 'text' };
 
 export type OnLeave = 'ask' | 'wait';
 
@@ -33,7 +31,6 @@ export class LeavingPage {
     invoiceHtml,
     documentPanelTs: documentPanelTs as string,
     documentPanelHtml,
-    nestedTs: nestedTs as string,
     nestedHtml,
   };
 }

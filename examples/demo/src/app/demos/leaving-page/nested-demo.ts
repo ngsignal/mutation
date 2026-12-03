@@ -13,8 +13,6 @@ import { DocumentPanel } from './document-panel';
 export class NestedDemo {
   protected readonly server = createFakeDocumentServer();
 
-  // #region code
-  // The route's scope: it counts the calls of the panels' scopes too.
+  /** The route's scope: it counts the panels' calls too. */
   protected readonly pageScope = inject(MutationScope);
-  // #endregion
 }

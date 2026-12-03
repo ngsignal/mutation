@@ -11,7 +11,19 @@
 
 ## `mutation()`
 
-`mutation<TInput, TOutput, TError = unknown>(options)`
+`mutation<TInput, TOutput, TError = unknown>(mutationFn, options?)` or `mutation<TInput, TOutput, TError = unknown>(options)`
+
+The mutation function comes first, the way `computed()` and `httpResource()` take theirs, and
+the other options second; or all of them in one object, with `mutationFn`. Both are the same
+mutation. Annotate the input and the types follow:
+
+```ts
+readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
+
+readonly saveDraft = mutation((draft: Draft, abortSignal) => this.api.saveDraft(draft, abortSignal), {
+  concurrency: 'queue-latest',
+});
+```
 
 `TError` types the error signal and the error callbacks, `unknown` by default. It is an
 assertion, not a check: they receive whatever the mutation function rejects with, abort errors
@@ -243,6 +255,10 @@ For Observables, two variants mirror Angular's split between its RxJS and HTTP r
 | --------------- | ------------------ | -------------------------------- | -------------------------------------------------------------------- |
 | `rxResource`    | **`rxMutation`**   | `@ngsignal/mutation/rxjs-interop` | any Observable, e.g. an existing service: `(dto) => this.users.create(dto)` |
 | `httpResource`  | **`httpMutation`** | `@ngsignal/mutation/http`         | a request description: `(dto) => ({ method: 'POST', url, body: dto })` |
+
+`httpMutation()` also takes the request description first, the way `httpResource()` takes its
+URL, and the other options second: `httpMutation<User, User>((user) => ({ method: 'PUT', url, body: user }))`.
+So do `.text()`, `.blob()` and `.arrayBuffer()`.
 
 They live in secondary entry points, so the main entry never loads RxJS or Angular's HTTP client.
 They need RxJS 6.5+ or 7 and, for the HTTP variant, `@angular/common`: both are optional peer

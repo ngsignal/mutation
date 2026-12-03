@@ -27,20 +27,33 @@ import type { MutationCallbackContext, MutationOptions, MutationRef, MutationSta
  * write-side counterpart of `resource()`, which only covers reads. Calls never abort each other:
  * the signals follow the latest one.
  *
- * Must run in an injection context, or receive `options.injector`.
+ * Takes the write alone, `mutation(fn, options?)`, the way `computed()` does, or the options with
+ * `mutationFn`. Must run in an injection context, or receive `options.injector`.
  *
  * @example
  * ```ts
- * readonly createTodo = mutation<string, Todo>({
- *   mutationFn: (title, abortSignal) => this.api.createTodo(title, abortSignal),
+ * readonly createTodo = mutation((title: string, abortSignal) => this.api.createTodo(title, abortSignal));
+ *
+ * readonly saveTodo = mutation((todo: Todo, abortSignal) => this.api.saveTodo(todo, abortSignal), {
+ *   concurrency: 'queue',
  * });
  * ```
  *
  * @see https://github.com/ngsignal/mutation#readme
  */
 export function mutation<TInput = void, TOutput = unknown, TError = unknown>(
+  mutationFn: MutationOptions<TInput, TOutput, TError>['mutationFn'],
+  options?: Omit<MutationOptions<TInput, TOutput, TError>, 'mutationFn'>,
+): MutationRef<TInput, TOutput, TError>;
+export function mutation<TInput = void, TOutput = unknown, TError = unknown>(
   options: MutationOptions<TInput, TOutput, TError>,
+): MutationRef<TInput, TOutput, TError>;
+export function mutation<TInput, TOutput, TError>(
+  fnOrOptions: MutationOptions<TInput, TOutput, TError>['mutationFn'] | MutationOptions<TInput, TOutput, TError>,
+  shorthandOptions?: Omit<MutationOptions<TInput, TOutput, TError>, 'mutationFn'>,
 ): MutationRef<TInput, TOutput, TError> {
+  const options: MutationOptions<TInput, TOutput, TError> =
+    typeof fnOrOptions === 'function' ? { ...shorthandOptions, mutationFn: fnOrOptions } : fnOrOptions;
   assertInjectionContextUnlessInjector(options, mutation);
   return createMutation<TInput, TOutput, TError, NoExtraContext>(options, {
     createContext: noExtraContext,

@@ -52,7 +52,15 @@ export interface HttpMutationRef<TInput, TOutput, TError = unknown, TValue = TOu
 
 /** Type of `httpMutation`: its JSON call signature, plus `.text()`, `.blob()` and `.arrayBuffer()` for other response bodies. */
 export interface HttpMutationFn {
-  /** Creates a mutation that sends an `HttpClient` request per call, with the response body parsed as JSON. */
+  /**
+   * Creates a mutation that sends an `HttpClient` request per call, with the response body parsed as
+   * JSON. Takes the request alone, `httpMutation(request, options?)`, the way `httpResource()` takes
+   * its URL, or the options with `request`.
+   */
+  <TInput = void, TOutput = unknown, TError = unknown>(
+    request: HttpMutationOptions<TInput, TOutput, TError>['request'],
+    options?: Omit<HttpMutationOptions<TInput, TOutput, TError>, 'request'>,
+  ): HttpMutationRef<TInput, TOutput, TError>;
   <TInput = void, TOutput = unknown, TError = unknown>(
     options: HttpMutationOptions<TInput, TOutput, TError>,
   ): HttpMutationRef<TInput, TOutput, TError>;
@@ -64,9 +72,17 @@ export interface HttpMutationFn {
   arrayBuffer: HttpMutationRawBodyFn<ArrayBuffer>;
 }
 
-type HttpMutationRawBodyFn<TRaw> = <TInput = void, TOutput = TRaw, TError = unknown>(
-  options: HttpMutationRawBodyOptions<TInput, TOutput, TError, TRaw>,
-) => HttpMutationRef<TInput, TOutput, TError>;
+interface HttpMutationRawBodyFn<TRaw> {
+  <TInput = void, TOutput = TRaw, TError = unknown>(
+    request: HttpMutationOptions<TInput, TOutput, TError, TRaw>['request'],
+    ...options: [TRaw] extends [TOutput]
+      ? [options?: Omit<HttpMutationOptions<TInput, TOutput, TError, TRaw>, 'request'>]
+      : [options: Omit<HttpMutationOptions<TInput, TOutput, TError, TRaw>, 'request'> & { parse: (raw: TRaw) => TOutput }]
+  ): HttpMutationRef<TInput, TOutput, TError>;
+  <TInput = void, TOutput = TRaw, TError = unknown>(
+    options: HttpMutationRawBodyOptions<TInput, TOutput, TError, TRaw>,
+  ): HttpMutationRef<TInput, TOutput, TError>;
+}
 
 /** Options of `httpMutation.text()`, `.blob()` and `.arrayBuffer()`: `parse` is required when `TOutput` isn't the raw body type. */
 type HttpMutationRawBodyOptions<TInput, TOutput, TError, TRaw> =

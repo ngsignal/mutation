@@ -26,16 +26,15 @@ export class OptimisticDemo {
     concurrency: { queue: this.writes, key: (user) => user.id },
   });
 
+  private readonly source = resource({
+    loader: ({ abortSignal }) => this.server.fetchUsers(abortSignal),
+    defaultValue: [],
+  });
+
   // The only resource the template reads: the calls applied, then the server's answers written in.
-  protected readonly users = predictedResource(
-    resource({
-      loader: ({ abortSignal }) => this.server.fetchUsers(abortSignal),
-      defaultValue: [],
-    }),
-    {
-      key: (user) => user.id,
-      mutations: [update(this.renameUser), remove(this.deleteUser)],
-    },
-  );
+  protected readonly users = predictedResource(this.source, {
+    key: 'id',
+    mutations: [update(this.renameUser), remove(this.deleteUser)],
+  });
   // #endregion
 }

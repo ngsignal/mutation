@@ -119,7 +119,7 @@ readonly uploadAvatar = httpMutation<File, User>({
 
 - **Per-row pending state**: `pendingInputs()` lists the inputs of every call in flight, so one
   mutation can drive a whole list.
-- **Predicted resource** (experimental): `predictedResource(resource({ … }), { key, mutations: [update(rename), remove(del)] })`
+- **Predicted resource** (experimental): `predictedResource(this.source, { key: 'id', mutations: [update(rename), remove(del)] })`
   shows the pending calls over a resource, then writes the server's response into it.
 - **Safe rollbacks**: `reset()` or destroy aborts the calls in flight, and `wasNeverSent(error)`
   tells whether a write may have reached the server.

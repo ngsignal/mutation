@@ -43,11 +43,34 @@ interface PredictedOptionsBase<TValue, TKey> {
   injector?: Injector;
 }
 
+/** A field of the entity that holds a string or a number, so it can be its key or part of it. */
+export type PredictedKeyField<TEntity> = {
+  [K in keyof TEntity]-?: NonNullable<TEntity[K]> extends string | number ? K : never;
+}[keyof TEntity] &
+  string;
+
+/**
+ * How `predictedResource()` reads the key of an entity: a field, e.g. `'id'`, a tuple of fields for a
+ * composite key, e.g. `['userId', 'teamId']`, or a function, which also reads `update()` inputs that
+ * may lack fields: return `undefined` then. A key with a field missing matches no entity.
+ */
+export type PredictedKeyOption<TEntity> =
+  | PredictedKeyField<TEntity>
+  | readonly [PredictedKeyField<TEntity>, ...PredictedKeyField<TEntity>[]]
+  | ((entity: Partial<TEntity>) => PredictedKey | undefined);
+
+/** The key a `key` option reads from an entity. */
+export type PredictedKeyFrom<TEntity, TKeyOption> = TKeyOption extends (entity: never) => infer TKey
+  ? TKey
+  : TKeyOption extends readonly unknown[]
+    ? { readonly [I in keyof TKeyOption]: NonNullable<TEntity[TKeyOption[I] & keyof TEntity]> }
+    : NonNullable<TEntity[TKeyOption & keyof TEntity]>;
+
 /** Options of `predictedResource()` for a resource holding a list of entities. */
-export interface PredictedListOptions<TValue extends readonly unknown[], TKey extends PredictedKey | undefined>
-  extends PredictedOptionsBase<TValue, TKey> {
-  /** Also reads `update()` inputs, which may lack fields: return `undefined` then. */
-  key: (entity: Partial<TValue[number]>) => TKey;
+export interface PredictedListOptions<TValue extends readonly unknown[], TKeyOption extends PredictedKeyOption<TValue[number]>>
+  extends PredictedOptionsBase<TValue, PredictedKeyFrom<TValue[number], TKeyOption>> {
+  /** The entity's field, e.g. `'id'`, its fields, e.g. `['userId', 'teamId']`, or a function reading its key. */
+  key: TKeyOption;
 }
 
 /** Options of `predictedResource()` for a resource holding one object: only `update()` fits it. */

@@ -26,7 +26,10 @@ not a primitive's.
 
 `predictedResource()` returns a resource built with `resourceFromSnapshots()`: the source's value
 with the mutations' pending calls folded over it, and a `reload()` of the source. The source is
-created in the call, so the component holds one resource, declared after its mutations.
+kept in a private field: the template reads the view only, declared after its mutations. A
+call such as `predictedResource({ loader, key, mutations })`, with `resource()`'s options inline,
+was tried and dropped: TypeScript types `key` and `mutations` before inferring the value from the
+context-sensitive `loader`, so the value falls back to `unknown[]`.
 
 - **The model.** [Client-side prediction](https://gabrielgambetta.com/client-side-prediction-server-reconciliation.html)
   in games, the speculative mutations of [Replicache](https://doc.replicache.dev/byob/local-mutations):

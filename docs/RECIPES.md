@@ -24,7 +24,7 @@ Every successful call reloads, superseded or not, so the last reload follows the
 
 ### Optimistic updates
 
-`predictedResource()` shows the calls of mutations over a resource created in the call: a delete
+`predictedResource()` shows the calls of mutations over a resource: a delete
 hides its row, a rename shows at once, and the server's response is written into the resource.
 
 ```ts
@@ -36,8 +36,10 @@ readonly renameUser = mutation({
   mutationFn: (user: User, abortSignal) => this.api.renameUser(user, abortSignal),
 });
 
-readonly users = predictedResource(resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) }), {
-  key: (user) => user.id,
+private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
+
+readonly users = predictedResource(this.source, {
+  key: 'id',
   mutations: [update(this.renameUser), remove(this.deleteUser)],
 });
 ```

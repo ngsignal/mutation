@@ -106,10 +106,10 @@ type FakeSource<T> = Resource<T> & { reload(): boolean; update(updater: (value: 
 
 function view<T extends readonly User[] | undefined>(
   source: FakeSource<T>,
-  mutations: readonly PredictedMutation<readonly User[], string | undefined, Partial<User>>[],
+  mutations: readonly PredictedMutation<readonly User[], string, Partial<User>>[],
 ) {
   // Cast: a conditional type on a generic `T` stays unresolved, the type tests below check the real calls.
-  const users = TestBed.runInInjectionContext(() => predictedResource(source as unknown as FakeSource<User[]>, { key: (user) => user.id, mutations }));
+  const users = TestBed.runInInjectionContext(() => predictedResource(source as unknown as FakeSource<User[]>, { key: 'id', mutations }));
   return users as unknown as PredictedResource<T>;
 }
 
@@ -146,6 +146,21 @@ describe('insert()', () => {
     const drafts = TestBed.runInInjectionContext(() =>
       predictedResource(source, { key: (draft) => draft.id, mutations: [insert(create.ref)] }),
     );
+
+    void create.ref.mutate({ name: 'Cy' });
+    void create.ref.mutate({ name: 'Cy' });
+
+    expect(drafts.value()).toEqual([ada, { name: 'Cy' }, { name: 'Cy' }]);
+  });
+
+  it('appends an entity without the key field', () => {
+    interface Draft {
+      id?: string;
+      name: string;
+    }
+    const { source } = fakeSource(resolved<Draft[]>([ada]));
+    const create = controlledMutation<Draft>();
+    const drafts = TestBed.runInInjectionContext(() => predictedResource(source, { key: 'id', mutations: [insert(create.ref)] }));
 
     void create.ref.mutate({ name: 'Cy' });
     void create.ref.mutate({ name: 'Cy' });
@@ -1276,15 +1291,36 @@ describe('composite keys', () => {
   const adaBlue: Membership = { userId: 'a', teamId: 'blue', role: 'member' };
   const bobRed: Membership = { userId: 'b', teamId: 'red', role: 'member' };
 
-  function memberships(source: FakeSource<Membership[]>, mutations: readonly PredictedMutation<readonly Membership[], readonly string[] | undefined, Partial<Membership>>[]) {
-    return TestBed.runInInjectionContext(() =>
+  function memberships(source: FakeSource<Membership[]>, mutations: readonly PredictedMutation<readonly Membership[], readonly string[], Partial<Membership>>[]) {
+    return TestBed.runInInjectionContext(() => predictedResource(source, { key: ['userId', 'teamId'], mutations }));
+  }
+
+  it('reads no key from an input missing one of the fields: it reaches no row', () => {
+    const { source } = fakeSource(resolved([adaRed, adaBlue]));
+    const promote = controlledMutation<{ userId: string; role: string }, Membership>();
+    const rows = memberships(source, [update(promote.ref)]);
+
+    void promote.ref.mutate({ userId: 'a', role: 'owner' });
+    TestBed.tick();
+
+    expect(rows.value()).toEqual([adaRed, adaBlue]);
+  });
+
+  it('reads a key from a function too: the same row as from its fields', () => {
+    const { source } = fakeSource(resolved([adaRed, adaBlue]));
+    const promote = controlledMutation<Membership>();
+    const rows = TestBed.runInInjectionContext(() =>
       predictedResource(source, {
-        // A partial input may miss a field: no key then.
         key: (row) => (row.userId === undefined || row.teamId === undefined ? undefined : [row.userId, row.teamId]),
-        mutations,
+        mutations: [update(promote.ref)],
       }),
     );
-  }
+
+    void promote.ref.mutate({ ...adaBlue, role: 'owner' });
+    TestBed.tick();
+
+    expect(rows.value()).toEqual([adaRed, { ...adaBlue, role: 'owner' }]);
+  });
 
   it('compares a tuple key by value: an update, an insert and a remove reach the right row', async () => {
     const { source } = fakeSource(resolved([adaRed, adaBlue, bobRed]));
@@ -1381,6 +1417,7 @@ describe('types', () => {
     const idOnly = controlledMutation<{ id: string }, User>().ref;
     const wrongField = controlledMutation<{ id: string; nmae: string }, User>().ref;
     const wrongKey = controlledMutation<number, void>().ref;
+    const { source: nested } = fakeSource(resolved<{ id: string; address: { city: string } }[]>([]));
 
     TestBed.runInInjectionContext(() => {
       const users = predictedResource(source, {
@@ -1402,6 +1439,22 @@ describe('types', () => {
       // A tuple key, and a remove by it.
       const leave = controlledMutation<readonly [string, string], void>().ref;
       predictedResource(source, { key: (user) => [user.id!, user.name!], mutations: [remove(leave)] });
+      // A field, or a tuple of fields, as the key.
+      expectTypeOf(predictedResource(source, { key: 'id', mutations: [insert(create), update(patch), remove(byId)] })).toEqualTypeOf<
+        PredictedResource<User[]>
+      >();
+      predictedResource(source, { key: ['id', 'name'], mutations: [remove(leave)] });
+      // @ts-expect-error not a field of the entity
+      predictedResource(source, { key: 'nmae', mutations: [] });
+      // @ts-expect-error a field that isn't a string or a number
+      predictedResource(nested, { key: 'address', mutations: [] });
+      // @ts-expect-error a field key of another type
+      predictedResource(source, { key: 'id', mutations: [remove(wrongKey)] });
+      // @ts-expect-error a remove by a string doesn't fit a view keyed by two fields
+      predictedResource(source, { key: ['id', 'name'], mutations: [remove(byId)] });
+      // @ts-expect-error an empty tuple of fields
+      predictedResource(source, { key: [], mutations: [] });
+
       // @ts-expect-error a key compared by identity: an object
       predictedResource(source, { key: (user) => ({ id: user.id }), mutations: [] });
       // @ts-expect-error a remove by a tuple doesn't fit a view keyed by a string

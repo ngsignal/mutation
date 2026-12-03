@@ -255,8 +255,8 @@ component's. Every mutation created under it reports its calls and errors to it:
 
 `predictedResource(source, options)` returns a `Resource` that shows the pending calls of mutations
 over the source: same status, error and loading state, the value with the calls applied, and a
-`reload()` that reloads the source. Create the source in the call: the view is all the component
-reads. Once a call succeeds, its response is written into the source, with no request.
+`reload()` that reloads the source. Keep the source private: the view is all the template reads.
+Once a call succeeds, its response is written into the source, with no request.
 
 ```ts
 readonly createUser = mutation({
@@ -269,8 +269,10 @@ readonly deleteUser = mutation({
   mutationFn: (user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal),
 });
 
-readonly users = predictedResource(resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) }), {
-  key: (user) => user.id,
+private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
+
+readonly users = predictedResource(this.source, {
+  key: 'id',
   mutations: [insert(this.createUser), update(this.renameUser), remove(this.deleteUser)],
 });
 ```
@@ -279,7 +281,7 @@ Declare the mutations first and annotate the input of `mutationFn`: the types fo
 
 | Option      | Type                                                                  |
 | ----------- | --------------------------------------------------------------------- |
-| `key`       | `(entity: Partial<TEntity>) => TKey`, for a list: a string, a number or a tuple of them, compared by value |
+| `key`       | for a list: a field holding a string or a number, e.g. `'id'`; a tuple of fields, e.g. `['userId', 'teamId']`; or a function `(entity: Partial<TEntity>) => TKey` returning such a key, compared by value |
 | `mutations` | `insert()`, `update()`, `remove()` for a list; `update()` for an object, applied in this order |
 | `injector?` | `Injector`: creates the view outside an injection context             |
 
@@ -293,9 +295,11 @@ The compiler checks the response against the resource: a whole entity for `inser
 for `update()`, extra fields allowed. For a response that isn't the entity, e.g. `204 No Content`,
 pass `{ reload: true }`.
 
-A row identified by several fields takes a tuple key: `key: (row) => [row.userId, row.teamId]`,
-and `remove()` accepts `['a', 'red']`. An object key doesn't compile: a new one each call would
-never be found.
+A row identified by several fields takes a tuple of fields: `key: ['userId', 'teamId']`, and
+`remove()` accepts `['a', 'red']`. An input missing one of the fields, e.g. a partial `update()`,
+reaches no row. A function covers the other cases, e.g. `key: (row) => row.slug ?? row.id`; it
+may return `undefined` for no key. An object key doesn't compile: a new one each call would never
+be found.
 
 List the inserts first, so an update or a remove reaches an entity still being created, and
 generate its id in the input (`crypto.randomUUID()`). A mutation left out of `mutations` doesn't

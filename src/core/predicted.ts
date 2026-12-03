@@ -14,7 +14,7 @@ import {
 import { onMutationCalls, type SettledCall } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
 import type {
-  PredictedKey,
+  PredictedKeyOption,
   PredictedListOptions,
   PredictedMutation,
   PredictedMutationOptions,
@@ -82,6 +82,21 @@ function defineChange(
  */
 function comparableKey(key: unknown): unknown {
   return Array.isArray(key) || typeof key === 'string' ? JSON.stringify(key) : key;
+}
+
+/** Reads the key of an entity, as compared, from the `key` option. */
+function keyReader(option: PredictedKeyOption<unknown>): KeyOf {
+  const field = (entity: unknown, name: string): unknown => (entity as Record<string, unknown>)[name];
+  const read: KeyOf =
+    typeof option === 'function'
+      ? (option as KeyOf)
+      : typeof option === 'string'
+        ? (entity) => field(entity, option)
+        : (entity) => {
+            const parts = (option as readonly string[]).map((name) => field(entity, name));
+            return parts.includes(undefined) ? undefined : parts;
+          };
+  return (entity) => comparableKey(read(entity));
 }
 
 /** The key an input stands for: an entity (an object) gives its key; anything else, a tuple included, is a key. */
@@ -173,7 +188,7 @@ export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMu
 }
 
 /**
- * Shows the pending calls of mutations over `source`, created in the call. A successful call writes
+ * Shows the pending calls of mutations over `source`, kept private. A successful call writes
  * its response into the source; overlapping calls on the same entity, a failure, an abort after the
  * request left or `reload: true` reload it instead, once per burst.
  *
@@ -185,8 +200,10 @@ export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMu
  *   mutationFn: (user: User, abortSignal) => this.api.renameUser(user, abortSignal),
  * });
  *
- * readonly users = predictedResource(resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) }), {
- *   key: (user) => user.id,
+ * private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
+ *
+ * readonly users = predictedResource(this.source, {
+ *   key: 'id',
  *   mutations: [update(this.renameUser)],
  * });
  * ```
@@ -194,23 +211,23 @@ export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMu
  * @see https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#optimistic-updates
  * @experimental Built on Angular's experimental `resourceFromSnapshots()`: may change in a minor release.
  */
-export function predictedResource<TValue extends readonly unknown[] | undefined, TKey extends PredictedKey | undefined>(
-  source: Source<TValue>,
-  options: PredictedListOptions<NonNullable<TValue>, TKey>,
-): PredictedResource<TValue>;
+export function predictedResource<
+  TValue extends readonly unknown[] | undefined,
+  const TKeyOption extends PredictedKeyOption<NonNullable<TValue>[number]>,
+>(source: Source<TValue>, options: PredictedListOptions<NonNullable<TValue>, TKeyOption>): PredictedResource<TValue>;
 export function predictedResource<TValue extends object | undefined>(
   source: Source<TValue>,
   options: PredictedObjectOptions<NonNullable<TValue>>,
 ): PredictedResource<TValue>;
 export function predictedResource(
   source: Source<unknown>,
-  options: PredictedListOptions<readonly unknown[], PredictedKey | undefined> | PredictedObjectOptions<unknown>,
+  options: PredictedListOptions<readonly unknown[], PredictedKeyOption<unknown>> | PredictedObjectOptions<unknown>,
 ): PredictedResource<unknown> {
   assertInjectionContextUnlessInjector(options, predictedResource);
   const injector = options.injector ?? inject(Injector);
   // An object is one entity: all its calls share one key.
   const wholeObject = {};
-  const key: KeyOf = 'key' in options ? (entity) => comparableKey((options.key as KeyOf)(entity)) : () => wholeObject;
+  const key: KeyOf = 'key' in options ? keyReader(options.key) : () => wholeObject;
   const changes = options.mutations as readonly unknown[] as readonly Change[];
   const confirmed = trackCalls(source, changes, key, injector);
 

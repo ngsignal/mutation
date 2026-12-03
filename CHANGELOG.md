@@ -17,10 +17,11 @@
   children's calls and errors. `{ beforeUnload: true }` also asks the browser to confirm closing
   or reloading the tab while a call is pending. See
   [Leaving a page while writes are pending](./docs/RECIPES.md#leaving-a-page-while-writes-are-pending).
-- Feature (experimental): `predictedResource(resource({ … }), { key, mutations })` returns a
+- Feature (experimental): `predictedResource(source, { key: 'id', mutations })` returns a
   `Resource` showing the pending calls of `insert()`, `update()` and `remove()` mutations. A
   successful call writes the server's response into the resource, with no request; a failure,
   overlapping calls on the same entity or `reload: true` reload it instead, once per burst. See
+  The key is a field, a tuple of fields for a composite key, or a function. See
   [the API](./docs/API.md#predicted-resource) and [Optimistic updates](./docs/RECIPES.md#optimistic-updates).
 
 ## 0.11.0

@@ -15,6 +15,9 @@ export type {
 } from './core/mutation.types.js';
 export type {
   PredictedKey,
+  PredictedKeyField,
+  PredictedKeyFrom,
+  PredictedKeyOption,
   PredictedListOptions,
   PredictedMutation,
   PredictedMutationOptions,

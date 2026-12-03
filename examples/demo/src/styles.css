@@ -475,6 +475,10 @@ progress {
   color: var(--color-success);
 }
 
+.save-status[data-status='error'] {
+  color: var(--color-danger);
+}
+
 /* Mutation state inspector */
 
 .state dl {

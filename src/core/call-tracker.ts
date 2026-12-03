@@ -104,6 +104,8 @@ export function createCallTracker<TInput>(
       return call;
     },
     isLatest: (call: Call<TInput>) => call === latest,
+    /** How many calls still in flight started before `call`, itself in flight: the first ones of `pendingInputs()`. */
+    olderInFlight: (call: Call<TInput>): number => Array.from(activeCalls.keys()).indexOf(call),
     abortAll,
   };
 }

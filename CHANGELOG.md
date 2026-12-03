@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - Feature: `mutation(fn, options?)` and `httpMutation(request, options?)` (`.text()`, `.blob()`,
   `.arrayBuffer()` too): the mutation function or the request description first, the way

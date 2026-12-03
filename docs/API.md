@@ -259,15 +259,9 @@ over the source: same status, error and loading state, the value with the calls 
 Once a call succeeds, its response is written into the source, with no request.
 
 ```ts
-readonly createUser = mutation({
-  mutationFn: (user: User, abortSignal) => this.api.createUser(user, abortSignal),
-});
-readonly renameUser = mutation({
-  mutationFn: (user: User, abortSignal) => this.api.renameUser(user, abortSignal),
-});
-readonly deleteUser = mutation({
-  mutationFn: (user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal),
-});
+readonly createUser = mutation((user: User, abortSignal) => this.api.createUser(user, abortSignal));
+readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
+readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
 
 private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
 
@@ -277,7 +271,7 @@ readonly users = predictedResource(this.source, {
 });
 ```
 
-Declare the mutations first and annotate the input of `mutationFn`: the types follow.
+Declare the mutations first and annotate the input of their function: the types follow.
 
 | Option      | Type                                                                  |
 | ----------- | --------------------------------------------------------------------- |

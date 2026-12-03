@@ -28,13 +28,8 @@ Every successful call reloads, superseded or not, so the last reload follows the
 hides its row, a rename shows at once, and the server's response is written into the resource.
 
 ```ts
-readonly deleteUser = mutation({
-  mutationFn: (user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal),
-});
-
-readonly renameUser = mutation({
-  mutationFn: (user: User, abortSignal) => this.api.renameUser(user, abortSignal),
-});
+readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
+readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
 
 private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
 
@@ -58,8 +53,8 @@ once the previous one on that user answered.
 
 ```ts
 readonly writes = mutationQueue();
-readonly renameUser = mutation({ mutationFn: …, concurrency: { queue: this.writes, key: (user: User) => user.id } });
-readonly deleteUser = mutation({ mutationFn: …, concurrency: { queue: this.writes, key: (user: User) => user.id } });
+readonly renameUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
+readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
 ```
 
 When the response isn't the entity, e.g. `204 No Content`, reload instead:
@@ -69,14 +64,13 @@ A write that should wait for the server, e.g. a creation that needs the id the s
 out of the view: leave it out of `mutations` and reload the view once it succeeds.
 
 ```ts
-readonly createUser = mutation({
-  mutationFn: (name: string, abortSignal) => this.api.createUser(name, abortSignal),
+readonly createUser = mutation((name: string, abortSignal) => this.api.createUser(name, abortSignal), {
   onSuccess: () => this.users.reload(),
 });
 ```
 
 When the input of a mutation isn't the entity, its key or its changed fields, give the mutation
-that shape and convert for your API in `mutationFn`: the view reads the input as is.
+that shape and convert for your API in its function: the view reads the input as is.
 
 Under the hood, the view folds each mutation's `pendingInputs()` over the resource. For a single
 call in flight (`'drop'`, a disabled button), `input()` is enough without a view. It outlives the

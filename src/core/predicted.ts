@@ -196,9 +196,7 @@ export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMu
  *
  * @example
  * ```ts
- * readonly renameUser = mutation({
- *   mutationFn: (user: User, abortSignal) => this.api.renameUser(user, abortSignal),
- * });
+ * readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
  *
  * private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
  *

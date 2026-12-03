@@ -1,0 +1,61 @@
+<p class="pitch">
+  Leaving a route destroys its components, which aborts their writes: an edit still waiting for
+  its debounce, or still in flight, is lost. <code>provideMutationScope()</code> in the route's
+  <code>providers</code> collects the calls and errors of every mutation created under it, so
+  one <code>canDeactivate</code> guard covers the whole page without knowing what it contains.
+  The guard itself is app code: ask, block or wait, the library takes no side.
+  Source:
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/leave-guard.ts">guard</a>
+  ·
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/invoice-demo.ts">invoice</a>
+  ·
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/leaving-page/nested-demo.ts">nested scopes</a>
+</p>
+
+<section>
+  <h2>Ask, or wait for the saves</h2>
+  <div class="actions">
+    <label class="field">
+      On leave
+      <select #policy (change)="onLeave.set(policy.value === 'wait' ? 'wait' : 'ask')">
+        <option value="ask" [selected]="onLeave() === 'ask'">Ask</option>
+        <option value="wait" [selected]="onLeave() === 'wait'">Wait for the saves</option>
+      </select>
+    </label>
+  </div>
+  <app-restartable>
+    <ng-template>
+      <app-invoice-demo />
+    </ng-template>
+  </app-restartable>
+  <app-code-block [source]="code.guard" />
+  <app-code-block [source]="code.invoiceTs" />
+  <app-code-block [source]="code.invoiceHtml" />
+  <aside class="note">
+    <code>hasError()</code> stays true until the next save starts or the mutation is reset: for
+    the user, a failed save is an edit not saved. <code>whenSettled()</code> holds the navigation
+    until every call settles, so bound your requests with a timeout.
+    <code>&#123; beforeUnload: true &#125;</code> also covers closing the tab, unreliably on
+    mobile. More in the
+    <a href="https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#leaving-a-page-while-writes-are-pending">recipes</a>.
+  </aside>
+</section>
+
+<section>
+  <h2>Nested scopes</h2>
+  <app-restartable>
+    <ng-template>
+      <app-nested-demo />
+    </ng-template>
+  </app-restartable>
+  <app-code-block [source]="code.documentPanelTs" />
+  <app-code-block [source]="code.documentPanelHtml" />
+  <app-code-block [source]="code.nestedHtml" />
+  <aside class="note">
+    <code>inject(MutationScope)</code> resolves the closest scope: the panel's in the panel, the
+    route's in the page. A call counts in its scope and every scope above it, so a scope in a
+    component's <code>providers</code> gives it its own indicator without hiding its writes from
+    the route's guard. A scope in the app's root <code>providers</code> counts every write, for
+    a global “Saving…” indicator.
+  </aside>
+</section>

@@ -1,0 +1,9 @@
+<!-- #region code -->
+<label class="field">
+  Name
+  <input #name type="text" (input)="saveName.mutate(name.value)" />
+</label>
+@if (scope.isPending()) {
+  <span role="status">Saving…</span>
+}
+<!-- #endregion -->

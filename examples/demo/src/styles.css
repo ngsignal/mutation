@@ -503,25 +503,6 @@ progress {
   color: var(--color-text-subtle);
 }
 
-/* A demo's modal dialog (<dialog> opened with showModal()) */
-
-.demo-dialog {
-  width: min(100% - 2rem, 28rem);
-  padding: 1.25rem;
-  color: var(--color-text);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-}
-
-.demo-dialog::backdrop {
-  background: rgb(28 21 48 / 40%);
-}
-
-.demo-dialog h3 {
-  margin-top: 0;
-}
-
 /* Mutation state inspector */
 
 .state dl {

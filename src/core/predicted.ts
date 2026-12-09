@@ -11,7 +11,7 @@ import {
   type ResourceSnapshot,
   type Signal,
 } from '@angular/core';
-import { onMutationCalls, type SettledCall } from './call-listeners.js';
+import { onMutationCalls, type CallRef, type SettledCall } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
 import type {
   PredictedKeyOption,
@@ -43,7 +43,10 @@ interface Change {
   readonly appends: boolean;
   /** Shows a pending input over the value. */
   readonly apply: (value: unknown, input: unknown, key: KeyOf) => unknown;
-  /** Writes a successful call into the value, from its output, or its input for `remove()`. */
+  /**
+   * Writes a successful call into the value, from its output, or its input for `remove()`. Returns
+   * `undefined` when the output reaches nothing there, e.g. an `update()` response without its key.
+   */
   readonly commit: (value: unknown, call: { readonly input: unknown; readonly output: unknown }, key: KeyOf) => unknown;
 }
 
@@ -99,9 +102,14 @@ function keyReader(option: PredictedKeyOption<unknown>): KeyOf {
   return (entity) => comparableKey(read(entity));
 }
 
-/** The key an input stands for: an entity (an object) gives its key; anything else, a tuple included, is a key. */
+/** An entity is an object; anything else, a tuple included, is a key, or a response with nothing to write. */
+function isEntity(value: unknown): value is object {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** The key an input stands for: an entity gives its key, a key is itself. */
 function keyOfInput(input: unknown, key: KeyOf): unknown {
-  return typeof input === 'object' && input !== null && !Array.isArray(input) ? key(input) : comparableKey(input);
+  return isEntity(input) ? key(input) : comparableKey(input);
 }
 
 /** An `undefined` key matches no entity. */
@@ -142,6 +150,9 @@ export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMu
       return hasKey(list, key(entity), key) ? list : [...list, entity];
     },
     (value, { output }, key) => {
+      if (!isEntity(output)) {
+        return undefined;
+      }
       const list = value as readonly unknown[];
       const outputKey = key(output);
       return hasKey(list, outputKey, key) ? list.map((row) => (key(row) === outputKey ? output : row)) : [...list, output];
@@ -163,7 +174,10 @@ export function update<TChanges>(mutation: PendingInputsOf<TChanges>, options: {
 export function update(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
   const merge = (value: unknown, changes: unknown, key: KeyOf) =>
     Array.isArray(value) ? mergeByKey(value, changes, key) : { ...(value as object), ...(changes as object) };
-  return defineChange(mutation, options, merge, (value, { output }, key) => merge(value, output, key));
+  return defineChange(mutation, options, merge, (value, { output }, key) => {
+    const written = isEntity(output) ? merge(value, output, key) : value;
+    return written === value ? undefined : written;
+  });
 }
 
 /** Whether a `remove()` input is the entity rather than its key: an object, a tuple key excepted. */
@@ -262,22 +276,30 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
     return (snapshot.status === 'resolved' || snapshot.status === 'local') && snapshot.value !== undefined && snapshot.value !== null;
   };
 
+  const write = (change: Change, call: { readonly input: unknown; readonly output: unknown }): boolean => {
+    const written = change.commit(sourceValue(), call, key);
+    if (written !== undefined) {
+      source.update(() => written);
+    }
+    return written !== undefined;
+  };
+
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
-      sent: (input) => contention.sent(change, input),
-      landed: (input) => contention.landed(change, input),
+      sent: (call) => contention.sent(change, call),
+      landed: (call) => contention.landed(change, call),
       aborted: () => reloadWanted.set(true),
-      settled: (call) => {
-        const isContended = contention.settle(change, call);
-        if (call.ok && !change.reload && !isContended && canWrite()) {
-          source.update((value) => change.commit(value, call, key));
+      settled: (settled) => {
+        const { input } = settled.call;
+        const isContended = contention.settle(change, settled);
+        if (settled.ok && !change.reload && !isContended && canWrite() && write(change, { input, output: settled.output })) {
           return;
         }
-        if (call.ok) {
+        if (settled.ok) {
           // The calls whose reload ended no longer show: forget them.
           const value = sourceValue();
-          const after = untracked(change.pendingInputs).slice(0, call.olderInFlight);
-          const entry: ConfirmedCall = { change, input: call.input, after, owesReload: true, sourceValue: undefined };
+          const after = untracked(change.pendingInputs).slice(0, settled.olderInFlight);
+          const entry: ConfirmedCall = { change, input, after, owesReload: true, sourceValue: undefined };
           confirmed.update((calls) => [...calls.filter((other) => other.owesReload || other.sourceValue === value), entry]);
         }
         reloadWanted.set(true);
@@ -311,6 +333,8 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
 
 /** When a call the view saw was in flight: from the time it left to the time its response landed. */
 interface Flight {
+  /** None for a call pending when the view was created, known by its input until it lands. */
+  readonly call?: CallRef;
   readonly change: Change;
   readonly input: unknown;
   readonly keys: readonly unknown[];
@@ -336,33 +360,35 @@ function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls
   let flights: Flight[] = changes.flatMap((change) =>
     untracked(change.pendingInputs).map((input) => ({ change, input, keys: touched(change, [input]), sentAt: -1 })),
   );
-  const isFlightOf = (flight: Flight, change: Change, input: unknown) => flight.change === change && flight.input === input;
+  const flightOf = (change: Change, call: CallRef) =>
+    flights.find((flight) => flight.call === call) ??
+    flights.find((flight) => flight.call === undefined && flight.change === change && flight.input === call.input);
   const overlaps = (own: LandedFlight, other: Flight) => other.sentAt < own.landedAt && (other.landedAt ?? Infinity) > own.sentAt;
   const replace = (flight: Flight, next: Flight) => {
     flights = flights.map((other) => (other === flight ? next : other));
   };
 
   return {
-    sent(change: Change, input: unknown): void {
-      flights.push({ change, input, keys: touched(change, [input]), sentAt: ++clock });
+    sent(change: Change, call: CallRef): void {
+      flights.push({ call, change, input: call.input, keys: touched(change, [call.input]), sentAt: ++clock });
     },
-    landed(change: Change, input: unknown): void {
+    landed(change: Change, call: CallRef): void {
       // None for a call aborted in flight and forgotten since: it only lands later.
-      const flight = flights.find((other) => isFlightOf(other, change, input) && other.landedAt === undefined);
+      const flight = flightOf(change, call);
       if (flight) {
-        replace(flight, { ...flight, landedAt: ++clock });
+        replace(flight, { ...flight, call, landedAt: ++clock });
       }
     },
     /**
      * Records a settled call, and returns whether it contended. One that never landed, its
      * `mutationFn` having thrown at once, counts as contended: it can't be placed in time.
      */
-    settle(change: Change, call: SettledCall): boolean {
-      const landed = flights.find((other): other is LandedFlight => isFlightOf(other, change, call.input) && other.landedAt !== undefined);
+    settle(change: Change, settled: SettledCall): boolean {
+      const landed = flights.find((other): other is LandedFlight => other.call === settled.call && other.landedAt !== undefined);
       let own: LandedFlight | undefined;
       if (landed) {
         // Its output may touch one more entity, e.g. a creation's key given by the server.
-        own = { ...landed, keys: touched(change, call.ok ? [call.input, call.output] : [call.input]) };
+        own = { ...landed, keys: touched(change, settled.ok ? [landed.input, settled.output] : [landed.input]) };
         replace(landed, own);
       }
       // A call aborted in flight never settles: it only leaves `pendingInputs()`.

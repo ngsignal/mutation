@@ -3,6 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import {
   ApplicationRef,
   createEnvironmentInjector,
+  ErrorHandler,
   EnvironmentInjector,
   PLATFORM_ID,
   provideZonelessChangeDetection,
@@ -618,6 +619,83 @@ describe("committing the server's response (the default)", () => {
     expect(source.value()).toEqual([bob]);
   });
 
+  it('reloads for an update response that reaches no entity, e.g. without its key, and shows the call until then', async () => {
+    const { source, snapshot, reload, update: write } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User, Partial<User>>();
+    const users = view(source, [update(rename.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed({ name: 'Ada L.' }));
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada L.' }]);
+
+    snapshot.set(resolved([{ id: 'a', name: 'Ada L. (server)' }]));
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada L. (server)' }]);
+  });
+
+  it('reloads for a response that is no entity, e.g. an empty body typed as one, on a list or an object', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const { source: profileSource, reload: reloadProfile, update: writeProfile } = fakeSource(resolved<User>(ada));
+    const { create, rename } = TestBed.runInInjectionContext(() => ({
+      create: mutation((_user: User) => Promise.resolve(null as unknown as User)),
+      rename: mutation((_changes: Partial<User>) => Promise.resolve(null as unknown as Partial<User>)),
+    }));
+    const users = view(source, [insert(create)]);
+    TestBed.runInInjectionContext(() => predictedResource(profileSource, { mutations: [update(rename)] }));
+
+    await create.mutate(bob);
+    await rename.mutate({ name: 'Ada L.' });
+    TestBed.tick();
+
+    expect(create.isSuccess()).toBe(true);
+    expect(users.value()).toEqual([ada, bob]);
+    expect([write, writeProfile].some((each) => each.mock.calls.length > 0)).toBe(false);
+    expect(reload).toHaveBeenCalledOnce();
+    expect(reloadProfile).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the call successful when the view throws, e.g. from its key function, and reports it to ErrorHandler', async () => {
+    const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError').mockImplementation(() => undefined);
+    const { source } = fakeSource(resolved([ada]));
+    const onSuccess = vi.fn();
+    const rename = TestBed.runInInjectionContext(() =>
+      mutation((user: User): Promise<Partial<User>> => Promise.resolve({ name: user.name }), { onSuccess }),
+    );
+    TestBed.runInInjectionContext(() =>
+      predictedResource(source, { key: (user) => (user.id as string).trim(), mutations: [update(rename)] }),
+    );
+
+    await expect(rename.mutate({ id: 'a', name: 'Ada L.' })).resolves.toEqual({ name: 'Ada L.' });
+
+    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(handleError).toHaveBeenCalledWith(expect.any(TypeError));
+  });
+
+  it('tells a call from an earlier one with the same input: an overlap on its entity still reloads', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const promote = controlledMutation<User>();
+    view(source, [update(rename.ref), update(promote.ref)]);
+    const draft = { id: 'a', name: 'Ada L.' };
+
+    // A call on another entity stays pending: the view isn't idle between the two renames.
+    void promote.ref.mutate({ id: 'b', name: 'Bob!' });
+    void rename.ref.mutate(draft);
+    await rename.succeed();
+    expect(write).toHaveBeenCalledOnce();
+
+    void promote.ref.mutate({ id: 'a', name: 'Ada P.' });
+    void rename.ref.mutate(draft);
+    await rename.succeed();
+    await promote.succeed();
+    await settled(promote.succeed());
+
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('writes nothing when calls overlap, since their responses may land out of order, and reloads once', async () => {
     const { source, snapshot, reload, update: write } = fakeSource(resolved([ada]));
     const rename = controlledMutation<User>();
@@ -1214,7 +1292,7 @@ describe('properties', () => {
         fc.constantFrom<'parallel' | 'queue' | 'per entity'>('parallel', 'queue', 'per entity'),
         fc.array(stepArb, { maxLength: 12 }),
         async (scheduler, mode, steps) => {
-          const server = { users: [ada], loads: 0 };
+          const server = { users: [ada], loads: 0, renamesOfNobody: 0 };
           const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
           // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
           const outcomes = new Map<string, Outcome>();
@@ -1232,6 +1310,7 @@ describe('properties', () => {
             rename: mutation({
               mutationFn: (user: User) =>
                 send(user, () => {
+                  server.renamesOfNobody += server.users.some((other) => other.id === user.id) ? 0 : 1;
                   server.users = server.users.map((other) => (other.id === user.id ? user : other));
                   return user;
                 }),
@@ -1271,8 +1350,9 @@ describe('properties', () => {
           await settleAll(scheduler);
           expect(users.value()).toEqual(server.users);
           expect(users.snapshot()).toBe(source.snapshot());
-          // Queued per entity, renames and deletes that succeed write each response: no reload.
-          const writesAreOrdered = mode === 'per entity' && steps.every((step) => step === 'land' || (step.kind !== 'create' && step.outcome === 'ok'));
+          // Queued per entity, renames and deletes that succeed write each response: no reload, unless
+          // a rename reached no user, whose response has no entity to be written into.
+          const writesAreOrdered = mode === 'per entity' && server.renamesOfNobody === 0 && steps.every((step) => step === 'land' || (step.kind !== 'create' && step.outcome === 'ok'));
           expect(writesAreOrdered ? server.loads : 1).toBe(1);
         },
       ),

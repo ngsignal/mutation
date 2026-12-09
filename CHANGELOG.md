@@ -20,7 +20,7 @@
 - Feature (experimental): `predictedResource(source, { key: 'id', mutations })` returns a
   `Resource` showing the pending calls of `insert()`, `update()` and `remove()` mutations. A
   successful call writes the server's response into the resource, with no request; a failure,
-  overlapping calls on the same entity or `reload: true` reload it instead, once per burst. See
+  overlapping calls on the same entity or `reload: true` reload it instead, once per burst.
   The key is a field, a tuple of fields for a composite key, or a function. See
   [the API](./docs/API.md#predicted-resource) and [Optimistic updates](./docs/RECIPES.md#optimistic-updates).
 

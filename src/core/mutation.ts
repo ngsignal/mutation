@@ -129,7 +129,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     call.finish(() => {
       if (call.abortSignal.aborted) {
         if (wasSent) {
-          notifyMutationAborted(calls.pendingInputs, call.input);
+          runCallback(() => notifyMutationAborted(calls.pendingInputs, call));
         }
         return;
       }
@@ -182,11 +182,11 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       const task = untracked(() =>
         gate.run(() => {
           mutationFnStarted = true;
-          notifyMutationSent(calls.pendingInputs, input);
+          runCallback(() => notifyMutationSent(calls.pendingInputs, call));
           const response = adapter.run(input, { abortSignal: call.abortSignal, context: extra });
           // A side branch, subscribed before the gate: told before a queue lets the next call leave,
           // with no extra tick on the call itself.
-          const landed = () => notifyMutationLanded(calls.pendingInputs, input);
+          const landed = () => runCallback(() => notifyMutationLanded(calls.pendingInputs, call));
           void Promise.resolve(response).then(landed, landed);
           return response;
         }, call),
@@ -203,7 +203,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       }
       const error = err as TError;
       commit(call, { extra, wasSent: mutationFnStarted }, (current) => failed(current, error), (context) => {
-        notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: false });
+        runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: false }));
         runCallback(() => options.onError?.(error, call.input, context));
         runCallback(() => options.onSettled?.(undefined, error, call.input, context));
       });
@@ -214,7 +214,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     const olderInFlight = calls.olderInFlight(call);
     commit(call, { extra, wasSent: true }, (current) => succeeded(current, result), (context) => {
       // Before the callbacks, like the signals: a call they start settles after this one.
-      notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: true, output: result, olderInFlight });
+      runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: true, output: result, olderInFlight }));
       runCallback(() => options.onSuccess?.(result, call.input, context));
       runCallback(() => options.onSettled?.(result, undefined, call.input, context));
     });

@@ -304,7 +304,9 @@ show: reload the view in its `onSuccess`.
   flight at the same time, since their responses may land out of order (for an object, any call;
   for `insert()`, any other creation, since the server orders the list). A call waiting in a queue
   isn't in flight: put the mutations on a `mutationQueue()` keyed by entity to write every response.
-  Meanwhile, calls show in the order they started.
+  Meanwhile, calls show in the order they started. It also reloads when the response reaches
+  nothing in the source: an `update()` response without its key or for an entity not in the list,
+  or an empty body.
 - **Failure.** The call leaves the view; the source reloads, since the write may have been applied.
 - **Abort.** A call aborted by `reset()` or destroy leaves the view. If its request had left, the
   source reloads (the table above: **Maybe**).

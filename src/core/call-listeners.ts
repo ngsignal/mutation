@@ -1,18 +1,20 @@
+import type { Signal } from '@angular/core';
+
 /** A call of a mutation: the same object from the time it leaves to the time it settles, whatever its input. */
 export interface CallRef {
   readonly input: unknown;
 }
 
 /**
- * A call that settled: successful with its output and how many calls that started before it are
- * still in flight (the first ones of `pendingInputs()`), or failed.
+ * A call that settled: successful with its output and the calls that started before it and are
+ * still pending, oldest first, or failed.
  */
 export type SettledCall =
   | {
       readonly call: CallRef;
       readonly ok: true;
       readonly output: unknown;
-      readonly olderInFlight: number;
+      readonly olderPending: readonly CallRef[];
     }
   | { readonly call: CallRef; readonly ok: false };
 
@@ -30,6 +32,22 @@ export interface CallListener {
 
 // Created on first use: `sideEffects: false` forbids module-level allocations.
 let listenersById: WeakMap<object, Set<CallListener>> | undefined;
+let pendingCallsById: WeakMap<object, () => readonly CallRef[]> | undefined;
+
+/** Called by `createMutation()`: how a view reads the calls behind its `pendingInputs` signal, `id`. */
+export function exposePendingCalls(id: object, read: () => readonly CallRef[]): void {
+  pendingCallsById ??= new WeakMap();
+  pendingCallsById.set(id, read);
+}
+
+/**
+ * The calls behind a `pendingInputs` signal, in its order and tracked like it: two calls with the
+ * same input are two calls. A `MutationRef` implemented by hand gets a new call per read.
+ */
+export function pendingCallsOf(pendingInputs: Signal<readonly unknown[]>): readonly CallRef[] {
+  const inputs = pendingInputs();
+  return pendingCallsById?.get(pendingInputs)?.() ?? inputs.map((input) => ({ input }));
+}
 
 /**
  * Listens to the calls of the mutation identified by `id`, its `pendingInputs` signal: an adapter

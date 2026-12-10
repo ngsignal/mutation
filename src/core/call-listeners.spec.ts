@@ -1,16 +1,19 @@
+import { signal } from '@angular/core';
 import {
+  exposePendingCalls,
   notifyMutationAborted,
   notifyMutationLanded,
   notifyMutationSent,
   notifyMutationSettled,
   onMutationCalls,
+  pendingCallsOf,
   type CallRef,
   type SettledCall,
 } from './call-listeners';
 
 const SENT = { input: 'input' };
 const ABORTED = { input: 'aborted' };
-const CALL = { call: SENT, ok: true as const, output: 'output', olderInFlight: 0 };
+const CALL = { call: SENT, ok: true as const, output: 'output', olderPending: [] };
 const FAILED = { call: { input: 'failed' }, ok: false as const };
 
 function listener() {
@@ -29,6 +32,19 @@ describe('call listeners', () => {
     expect(() => notifyMutationLanded({}, SENT)).not.toThrow();
     expect(() => notifyMutationAborted({}, SENT)).not.toThrow();
     expect(() => notifyMutationSettled({}, CALL)).not.toThrow();
+    expect(pendingCallsOf(signal(['input']))).toEqual([SENT]);
+  });
+
+  it('reads the calls a mutation exposes behind its pending inputs, or one call per input of another signal', () => {
+    const pendingInputs = signal(['same', 'same']);
+    const calls = [{ input: 'same' }, { input: 'same' }];
+    exposePendingCalls(pendingInputs, () => calls);
+
+    const [first, second] = pendingCallsOf(pendingInputs);
+    expect([first, second]).toEqual(calls);
+    expect(first).toBe(calls[0]);
+    expect(second).toBe(calls[1]);
+    expect(pendingCallsOf(signal(['by hand']))).toEqual([{ input: 'by hand' }]);
   });
 
   it('tells every listener of the id that a call left, landed, then settled', () => {

@@ -11,7 +11,7 @@ import {
   type ResourceSnapshot,
   type Signal,
 } from '@angular/core';
-import { onMutationCalls, type CallRef, type SettledCall } from './call-listeners.js';
+import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
 import type {
   PredictedKeyOption,
@@ -53,9 +53,9 @@ interface Change {
 /** A successful call the source doesn't reflect yet: it waits for a reload. */
 interface ConfirmedCall {
   readonly change: Change;
-  readonly input: unknown;
-  /** The inputs of its mutation's calls that started before it and were still in flight: it applies after them. */
-  readonly after: readonly unknown[];
+  readonly call: CallRef;
+  /** Its mutation's calls that started before it and were still pending: it applies after them. */
+  readonly after: readonly CallRef[];
   /** True until the reload it waits for starts: until then, it shows whatever the source holds. */
   readonly owesReload: boolean;
   /** Then, it shows while the source holds this value, until the reload ends. */
@@ -287,19 +287,18 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
       sent: (call) => contention.sent(change, call),
-      landed: (call) => contention.landed(change, call),
+      landed: (call) => contention.landed(call),
       aborted: () => reloadWanted.set(true),
       settled: (settled) => {
-        const { input } = settled.call;
+        const { call } = settled;
         const isContended = contention.settle(change, settled);
-        if (settled.ok && !change.reload && !isContended && canWrite() && write(change, { input, output: settled.output })) {
+        if (settled.ok && !change.reload && !isContended && canWrite() && write(change, { input: call.input, output: settled.output })) {
           return;
         }
         if (settled.ok) {
           // The calls whose reload ended no longer show: forget them.
           const value = sourceValue();
-          const after = untracked(change.pendingInputs).slice(0, settled.olderInFlight);
-          const entry: ConfirmedCall = { change, input, after, owesReload: true, sourceValue: undefined };
+          const entry: ConfirmedCall = { change, call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
           confirmed.update((calls) => [...calls.filter((other) => other.owesReload || other.sourceValue === value), entry]);
         }
         reloadWanted.set(true);
@@ -333,10 +332,8 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
 
 /** When a call the view saw was in flight: from the time it left to the time its response landed. */
 interface Flight {
-  /** None for a call pending when the view was created, known by its input until it lands. */
-  readonly call?: CallRef;
+  readonly call: CallRef;
   readonly change: Change;
-  readonly input: unknown;
   readonly keys: readonly unknown[];
   readonly sentAt: number;
   readonly landedAt?: number;
@@ -350,6 +347,7 @@ type LandedFlight = Flight & { readonly landedAt: number };
  */
 function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls: () => boolean) {
   const listEnd = {};
+  const pendingCalls = (change: Change) => untracked(() => pendingCallsOf(change.pendingInputs));
   const touched = (change: Change, items: readonly unknown[]): unknown[] => [
     ...items.map((item) => keyOfInput(item, key)).filter((itemKey) => itemKey !== undefined),
     ...(change.appends && items.length > 0 ? [listEnd] : []),
@@ -358,11 +356,8 @@ function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls
   // Since the view was last idle. The calls already pending when it was created count as in flight
   // since ever: it missed their start.
   let flights: Flight[] = changes.flatMap((change) =>
-    untracked(change.pendingInputs).map((input) => ({ change, input, keys: touched(change, [input]), sentAt: -1 })),
+    pendingCalls(change).map((call) => ({ call, change, keys: touched(change, [call.input]), sentAt: -1 })),
   );
-  const flightOf = (change: Change, call: CallRef) =>
-    flights.find((flight) => flight.call === call) ??
-    flights.find((flight) => flight.call === undefined && flight.change === change && flight.input === call.input);
   const overlaps = (own: LandedFlight, other: Flight) => other.sentAt < own.landedAt && (other.landedAt ?? Infinity) > own.sentAt;
   const replace = (flight: Flight, next: Flight) => {
     flights = flights.map((other) => (other === flight ? next : other));
@@ -370,13 +365,14 @@ function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls
 
   return {
     sent(change: Change, call: CallRef): void {
-      flights.push({ call, change, input: call.input, keys: touched(change, [call.input]), sentAt: ++clock });
+      // In place of the flight "since ever" of a call that waited its turn when the view was created.
+      flights = [...flights.filter((other) => other.call !== call), { call, change, keys: touched(change, [call.input]), sentAt: ++clock }];
     },
-    landed(change: Change, call: CallRef): void {
+    landed(call: CallRef): void {
       // None for a call aborted in flight and forgotten since: it only lands later.
-      const flight = flightOf(change, call);
+      const flight = flights.find((other) => other.call === call);
       if (flight) {
-        replace(flight, { ...flight, call, landedAt: ++clock });
+        replace(flight, { ...flight, landedAt: ++clock });
       }
     },
     /**
@@ -388,12 +384,12 @@ function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls
       let own: LandedFlight | undefined;
       if (landed) {
         // Its output may touch one more entity, e.g. a creation's key given by the server.
-        own = { ...landed, keys: touched(change, settled.ok ? [landed.input, settled.output] : [landed.input]) };
+        own = { ...landed, keys: touched(change, settled.ok ? [settled.call.input, settled.output] : [settled.call.input]) };
         replace(landed, own);
       }
       // A call aborted in flight never settles: it only leaves `pendingInputs()`.
       flights = flights.filter(
-        (other) => other.landedAt !== undefined || untracked(other.change.pendingInputs).includes(other.input),
+        (other) => other.landedAt !== undefined || pendingCalls(other.change).includes(other.call),
       );
       const isContended =
         own === undefined ||
@@ -410,7 +406,7 @@ function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls
 function applyChanges(sourceValue: unknown, changes: readonly Change[], confirmed: readonly ConfirmedCall[], key: KeyOf): unknown {
   let value = sourceValue;
   for (const change of changes) {
-    for (const input of inCallOrder(change.pendingInputs(), confirmed.filter((call) => call.change === change))) {
+    for (const input of inCallOrder(pendingCallsOf(change.pendingInputs), confirmed.filter((call) => call.change === change))) {
       value = change.apply(value, input, key);
     }
   }
@@ -420,20 +416,20 @@ function applyChanges(sourceValue: unknown, changes: readonly Change[], confirme
 /**
  * The inputs of a change in the order their calls started, pending and successful alike. A response
  * can land before an older call's, so the order of success isn't the order of calls. Each successful
- * call recorded the older calls still in flight when it settled (`after`): a pending call is older
+ * call recorded the older calls still pending when it settled (`after`): a pending call is older
  * than it if listed there, and an earlier success is older than it unless that success listed it.
  */
-function inCallOrder(pending: readonly unknown[], confirmed: readonly ConfirmedCall[]): unknown[] {
-  const order: { readonly input: unknown; readonly after?: readonly unknown[] }[] = pending.map((input) => ({ input }));
-  for (const call of confirmed) {
+function inCallOrder(pending: readonly CallRef[], confirmed: readonly ConfirmedCall[]): unknown[] {
+  const order: { readonly call: CallRef; readonly after?: readonly CallRef[] }[] = pending.map((call) => ({ call }));
+  for (const success of confirmed) {
     let index = 0;
     order.forEach((item, position) => {
-      const isOlder = item.after ? !item.after.includes(call.input) : call.after.includes(item.input);
+      const isOlder = item.after ? !item.after.includes(success.call) : success.after.includes(item.call);
       if (isOlder) {
         index = position + 1;
       }
     });
-    order.splice(index, 0, { input: call.input, after: call.after });
+    order.splice(index, 0, success);
   }
-  return order.map((item) => item.input);
+  return order.map((item) => item.call.input);
 }

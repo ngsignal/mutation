@@ -477,6 +477,21 @@ describe('predictedResource()', () => {
     expect(users.value()).toEqual([{ id: 'a', name: 'second' }]);
   });
 
+  it('tells a pending call from an older one with the same input: it applies after the successes in between', async () => {
+    const { source } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+    const draft = { id: 'a', name: 'draft' };
+
+    void rename.ref.mutate(draft);
+    void rename.ref.mutate({ id: 'a', name: 'other' });
+    await rename.succeedLatest();
+    await rename.succeed();
+    void rename.ref.mutate(draft);
+
+    expect(users.value()).toEqual([{ id: 'a', name: 'draft' }]);
+  });
+
   it('keeps the status of the source, and returns its snapshot when no call shows', () => {
     const { source, snapshot } = fakeSource<User[]>({ status: 'loading', value: [] });
     const create = controlledMutation<User>();

@@ -21,7 +21,8 @@ import { createDeferred, createMutation, nextTask } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import type { MutationOptions } from './mutation.types';
-import { insert, predictedResource, remove, update } from './predicted';
+import { predictedResource } from './predicted';
+import { insert, remove, update } from './predicted-changes';
 import type { PredictedMutation, PredictedResource } from './predicted.types';
 
 interface User {

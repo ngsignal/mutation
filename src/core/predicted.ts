@@ -11,44 +11,11 @@ import {
   type ResourceSnapshot,
   type Signal,
 } from '@angular/core';
-import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
+import { onMutationCalls, pendingCallsOf, type CallRef } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
-import type {
-  PredictedKeyOption,
-  PredictedListOptions,
-  PredictedMutation,
-  PredictedMutationOptions,
-  PredictedObjectOptions,
-  PredictedResource,
-} from './predicted.types.js';
-
-/** What a change reads from its mutation. Any `MutationRef` fits, `HttpMutationRef` included. */
-interface PendingInputsOf<TInput> {
-  readonly pendingInputs: Signal<readonly TInput[]>;
-}
-
-/** What a committed change also reads, for the type check: the output it writes into the source. */
-interface OutputOf<TOutput> {
-  readonly value: Signal<TOutput | undefined>;
-}
-
-type KeyOf = (entity: unknown) => unknown;
-
-/** What a `PredictedMutation` is at runtime. */
-interface Change {
-  /** Also identifies the mutation: an adapter spreads the ref into a new object, never this signal. */
-  readonly pendingInputs: Signal<readonly unknown[]>;
-  readonly reload: boolean;
-  /** Whether a call adds an entity at the end of the list, where the server may order it otherwise. */
-  readonly appends: boolean;
-  /** Shows a pending input over the value. */
-  readonly apply: (value: unknown, input: unknown, key: KeyOf) => unknown;
-  /**
-   * Writes a successful call into the value, from its output, or its input for `remove()`. Returns
-   * `undefined` when the output reaches nothing there, e.g. an `update()` response without its key.
-   */
-  readonly commit: (value: unknown, call: { readonly input: unknown; readonly output: unknown }, key: KeyOf) => unknown;
-}
+import { keyReader, type Change, type KeyOf } from './predicted-changes.js';
+import { trackContention } from './predicted-contention.js';
+import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, PredictedResource } from './predicted.types.js';
 
 /** A successful call the source doesn't reflect yet: it waits for a reload. */
 interface ConfirmedCall {
@@ -62,143 +29,15 @@ interface ConfirmedCall {
   readonly sourceValue: unknown;
 }
 
+/** Whether a confirmed call still shows over `sourceValue`: until the reload it waits for ends. */
+function showsOver(call: ConfirmedCall, sourceValue: unknown): boolean {
+  return call.owesReload || call.sourceValue === sourceValue;
+}
+
 /** What `predictedResource()` needs from its source: `resource()`, `httpResource()` and `rxResource()` fit. */
 interface Source<T> extends Resource<T> {
   reload(): boolean;
   update(updater: (value: T) => T): void;
-}
-
-function defineChange(
-  mutation: PendingInputsOf<unknown>,
-  options: PredictedMutationOptions = {},
-  apply: Change['apply'],
-  commit: Change['commit'],
-  appends = false,
-): unknown {
-  const runtime: Change = { pendingInputs: mutation.pendingInputs, reload: options.reload === true, appends, apply, commit };
-  return runtime;
-}
-
-/**
- * A key as compared: a tuple by value, through its JSON. Strings go through JSON too, so the string
- * `'["a"]'` never equals the tuple `['a']`; numbers stay as they are, never equal to a string.
- */
-function comparableKey(key: unknown): unknown {
-  return Array.isArray(key) || typeof key === 'string' ? JSON.stringify(key) : key;
-}
-
-/** Reads the key of an entity, as compared, from the `key` option. */
-function keyReader(option: PredictedKeyOption<unknown>): KeyOf {
-  const field = (entity: unknown, name: string): unknown => (entity as Record<string, unknown>)[name];
-  const read: KeyOf =
-    typeof option === 'function'
-      ? (option as KeyOf)
-      : typeof option === 'string'
-        ? (entity) => field(entity, option)
-        : (entity) => {
-            const parts = (option as readonly string[]).map((name) => field(entity, name));
-            return parts.includes(undefined) ? undefined : parts;
-          };
-  return (entity) => comparableKey(read(entity));
-}
-
-/** An entity is an object; anything else, a tuple included, is a key, or a response with nothing to write. */
-function isEntity(value: unknown): value is object {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
-/** The key an input stands for: an entity gives its key, a key is itself. */
-function keyOfInput(input: unknown, key: KeyOf): unknown {
-  return isEntity(input) ? key(input) : comparableKey(input);
-}
-
-/** An `undefined` key matches no entity. */
-function hasKey(list: readonly unknown[], entityKey: unknown, key: KeyOf): boolean {
-  return entityKey !== undefined && list.some((row) => key(row) === entityKey);
-}
-
-function mergeByKey(list: readonly unknown[], changes: unknown, key: KeyOf): readonly unknown[] {
-  const changedKey = key(changes);
-  if (!hasKey(list, changedKey, key)) {
-    return list;
-  }
-  return list.map((row) => (key(row) === changedKey ? { ...(row as object), ...(changes as object) } : row));
-}
-
-function removeByKey(list: readonly unknown[], input: unknown, key: KeyOf): readonly unknown[] {
-  const removedKey = keyOfInput(input, key);
-  return hasKey(list, removedKey, key) ? list.filter((row) => key(row) !== removedKey) : list;
-}
-
-/**
- * Shows each pending input at the end of the list, unless its key is already there. Once a call
- * succeeds, its response, the entity, replaces the one of the same key. Generate the id in the
- * input, so an update or a remove can reach the entity before the server answers.
- * @experimental Built on Angular's experimental `resourceFromSnapshots()`: may change in a minor release.
- */
-export function insert<TEntity>(
-  mutation: PendingInputsOf<NoInfer<TEntity>> & OutputOf<NoInfer<TEntity>>,
-  options?: PredictedMutationOptions & { reload?: false },
-): PredictedMutation<readonly TEntity[]>;
-export function insert<TEntity>(mutation: PendingInputsOf<NoInfer<TEntity>>, options: { reload: true }): PredictedMutation<readonly TEntity[]>;
-export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
-  return defineChange(
-    mutation,
-    options,
-    (value, entity, key) => {
-      const list = value as readonly unknown[];
-      return hasKey(list, key(entity), key) ? list : [...list, entity];
-    },
-    (value, { output }, key) => {
-      if (!isEntity(output)) {
-        return undefined;
-      }
-      const list = value as readonly unknown[];
-      const outputKey = key(output);
-      return hasKey(list, outputKey, key) ? list.map((row) => (key(row) === outputKey ? output : row)) : [...list, output];
-    },
-    true,
-  );
-}
-
-/**
- * Merges each pending input, the key and the changed fields, into the entity of that key, or into
- * the resource's object. Once a call succeeds, its response is merged the same way.
- * @experimental Built on Angular's experimental `resourceFromSnapshots()`: may change in a minor release.
- */
-export function update<TChanges, TOutput>(
-  mutation: PendingInputsOf<TChanges> & OutputOf<TOutput>,
-  options?: PredictedMutationOptions & { reload?: false },
-): PredictedMutation<readonly TChanges[] | TChanges, never, TOutput>;
-export function update<TChanges>(mutation: PendingInputsOf<TChanges>, options: { reload: true }): PredictedMutation<readonly TChanges[] | TChanges>;
-export function update(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
-  const merge = (value: unknown, changes: unknown, key: KeyOf) =>
-    Array.isArray(value) ? mergeByKey(value, changes, key) : { ...(value as object), ...(changes as object) };
-  return defineChange(mutation, options, merge, (value, { output }, key) => {
-    const written = isEntity(output) ? merge(value, output, key) : value;
-    return written === value ? undefined : written;
-  });
-}
-
-/** Whether a `remove()` input is the entity rather than its key: an object, a tuple key excepted. */
-type IsEntity<TInput> = [TInput] extends [readonly unknown[]] ? false : [TInput] extends [object] ? true : false;
-
-/**
- * Hides the entity of each pending input, given as itself or its key. Once a call succeeds, it is
- * removed from the source.
- * @experimental Built on Angular's experimental `resourceFromSnapshots()`: may change in a minor release.
- */
-export function remove<TInput>(
-  mutation: PendingInputsOf<TInput>,
-  options?: PredictedMutationOptions,
-): IsEntity<TInput> extends true ? PredictedMutation<readonly TInput[]> : PredictedMutation<readonly unknown[], TInput>;
-export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
-  return defineChange(
-    mutation,
-    options,
-    (value, input, key) => removeByKey(value as readonly unknown[], input, key),
-    (value, { input }, key) => removeByKey(value as readonly unknown[], input, key),
-  );
 }
 
 /**
@@ -248,7 +87,7 @@ export function predictedResource(
     if (current.status === 'error' || current.value === undefined || current.value === null) {
       return current;
     }
-    const shown = confirmed().filter((call) => call.owesReload || call.sourceValue === current.value);
+    const shown = confirmed().filter((call) => showsOver(call, current.value));
     const value = applyChanges(current.value, changes, shown, key);
     return value === current.value ? current : { status: current.status, value };
   });
@@ -299,7 +138,7 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
           // The calls whose reload ended no longer show: forget them.
           const value = sourceValue();
           const entry: ConfirmedCall = { change, call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
-          confirmed.update((calls) => [...calls.filter((other) => other.owesReload || other.sourceValue === value), entry]);
+          confirmed.update((calls) => [...calls.filter((other) => showsOver(other, value)), entry]);
         }
         reloadWanted.set(true);
       },
@@ -328,78 +167,6 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
   );
 
   return confirmed.asReadonly();
-}
-
-/** When a call the view saw was in flight: from the time it left to the time its response landed. */
-interface Flight {
-  readonly call: CallRef;
-  readonly change: Change;
-  readonly keys: readonly unknown[];
-  readonly sentAt: number;
-  readonly landedAt?: number;
-}
-
-type LandedFlight = Flight & { readonly landedAt: number };
-
-/**
- * Tells whether a settled call overlapped, in flight, a call on the same entity: their responses
- * may land in another order than the server applied them. Creations also share the end of the list.
- */
-function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls: () => boolean) {
-  const listEnd = {};
-  const pendingCalls = (change: Change) => untracked(() => pendingCallsOf(change.pendingInputs));
-  const touched = (change: Change, items: readonly unknown[]): unknown[] => [
-    ...items.map((item) => keyOfInput(item, key)).filter((itemKey) => itemKey !== undefined),
-    ...(change.appends && items.length > 0 ? [listEnd] : []),
-  ];
-  let clock = 0;
-  // Since the view was last idle. The calls already pending when it was created count as in flight
-  // since ever: it missed their start.
-  let flights: Flight[] = changes.flatMap((change) =>
-    pendingCalls(change).map((call) => ({ call, change, keys: touched(change, [call.input]), sentAt: -1 })),
-  );
-  const overlaps = (own: LandedFlight, other: Flight) => other.sentAt < own.landedAt && (other.landedAt ?? Infinity) > own.sentAt;
-  const replace = (flight: Flight, next: Flight) => {
-    flights = flights.map((other) => (other === flight ? next : other));
-  };
-
-  return {
-    sent(change: Change, call: CallRef): void {
-      // In place of the flight "since ever" of a call that waited its turn when the view was created.
-      flights = [...flights.filter((other) => other.call !== call), { call, change, keys: touched(change, [call.input]), sentAt: ++clock }];
-    },
-    landed(call: CallRef): void {
-      // None for a call aborted in flight and forgotten since: it only lands later.
-      const flight = flights.find((other) => other.call === call);
-      if (flight) {
-        replace(flight, { ...flight, landedAt: ++clock });
-      }
-    },
-    /**
-     * Records a settled call, and returns whether it contended. One that never landed, its
-     * `mutationFn` having thrown at once, counts as contended: it can't be placed in time.
-     */
-    settle(change: Change, settled: SettledCall): boolean {
-      const landed = flights.find((other): other is LandedFlight => other.call === settled.call && other.landedAt !== undefined);
-      let own: LandedFlight | undefined;
-      if (landed) {
-        // Its output may touch one more entity, e.g. a creation's key given by the server.
-        own = { ...landed, keys: touched(change, settled.ok ? [settled.call.input, settled.output] : [settled.call.input]) };
-        replace(landed, own);
-      }
-      // A call aborted in flight never settles: it only leaves `pendingInputs()`.
-      flights = flights.filter(
-        (other) => other.landedAt !== undefined || pendingCalls(other.change).includes(other.call),
-      );
-      const isContended =
-        own === undefined ||
-        flights.some((other) => other !== own && overlaps(own, other) && other.keys.some((otherKey) => own.keys.includes(otherKey)));
-      if (!hasPendingCalls()) {
-        flights = [];
-      }
-      return isContended;
-    },
-  };
 }
 
 /** Each change applies its calls in the order they started, successful and pending alike. */

@@ -25,7 +25,7 @@ interface ConfirmedCall {
   readonly after: readonly CallRef[];
   /** True until the reload it waits for starts: until then, it shows whatever the source holds. */
   readonly owesReload: boolean;
-  /** Then, it shows while the source holds this value, until the reload ends. */
+  /** Then, it shows while the source holds this value, until the reload ends and it is forgotten. */
   readonly sourceValue: unknown;
 }
 
@@ -135,10 +135,8 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
           return;
         }
         if (settled.ok) {
-          // The calls whose reload ended no longer show: forget them.
-          const value = sourceValue();
           const entry: ConfirmedCall = { change, call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
-          confirmed.update((calls) => [...calls.filter((other) => showsOver(other, value)), entry]);
+          confirmed.update((calls) => [...calls, entry]);
         }
         reloadWanted.set(true);
       },
@@ -162,6 +160,17 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
           confirmed.set([]);
         }
       });
+    },
+    { injector },
+  );
+
+  // The reload a call waited for ended: forget the call, whatever the load brought, an error or
+  // the very same value included. Until this runs, `showsOver()` hides it from a new value.
+  effect(
+    () => {
+      if (!source.isLoading()) {
+        untracked(() => confirmed.update((calls) => (calls.every((call) => call.owesReload) ? calls : calls.filter((call) => call.owesReload))));
+      }
     },
     { injector },
   );

@@ -266,6 +266,37 @@ describe('reloading, isolated from commits by reload: true', () => {
     expect(users.value()).toEqual([{ id: 'a', name: 'Ada (server)' }]);
   });
 
+  it('stops showing a call once its reload ends, even with the very same value, e.g. kept by equal', async () => {
+    const list = [ada];
+    const { source, snapshot } = fakeSource(resolved(list));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada L.' }]);
+
+    snapshot.set(resolved(list));
+    TestBed.tick();
+
+    expect(users.value()).toBe(list);
+  });
+
+  it('stops showing a call once its reload fails: the value shows as is when it comes back', async () => {
+    const list = [ada];
+    const { source, snapshot } = fakeSource(resolved(list));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    snapshot.set({ status: 'error', error: new Error('offline') });
+    TestBed.tick();
+    snapshot.set(resolved(list));
+
+    expect(users.value()).toBe(list);
+  });
+
   it('reloads after a failure too: the write may have been applied', async () => {
     const { source, reload } = fakeSource(resolved([ada]));
     const del = controlledMutation<User>();

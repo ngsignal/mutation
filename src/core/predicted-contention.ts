@@ -1,6 +1,6 @@
 import { untracked } from '@angular/core';
 import { pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
-import { keyOfInput, type Change, type KeyOf } from './predicted-changes.js';
+import { keyOfInput, type Change, type KeyedChanges } from './predicted-changes.js';
 
 /** When a call the view saw was in flight: from the time it left to the time its response landed. */
 interface Flight {
@@ -17,7 +17,7 @@ type LandedFlight = Flight & { readonly landedAt: number };
  * Tells whether a settled call overlapped, in flight, a call on the same entity: their responses
  * may land in another order than the server applied them. Creations also share the end of the list.
  */
-export function trackContention(changes: readonly Change[], key: KeyOf, hasPendingCalls: () => boolean) {
+export function trackContention({ changes, key }: KeyedChanges, hasPendingCalls: () => boolean) {
   const listEnd = {};
   const pendingCalls = (change: Change) => untracked(() => pendingCallsOf(change.pendingInputs));
   const touched = (change: Change, items: readonly unknown[]): unknown[] => [

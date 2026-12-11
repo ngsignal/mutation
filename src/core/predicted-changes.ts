@@ -13,6 +13,12 @@ interface OutputOf<TOutput> {
 
 export type KeyOf = (entity: unknown) => unknown;
 
+/** The changes a view applies, and how it reads the key of an entity. */
+export interface KeyedChanges {
+  readonly changes: readonly Change[];
+  readonly key: KeyOf;
+}
+
 /** What a `PredictedMutation` is at runtime. */
 export interface Change {
   /** Also identifies the mutation: an adapter spreads the ref into a new object, never this signal. */

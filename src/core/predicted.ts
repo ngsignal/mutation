@@ -105,10 +105,8 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
   const reloadWanted = signal(false);
   const hasPendingCalls = () => changes.some((change) => change.pendingInputs().length > 0);
   const contention = trackContention(changes, key, () => untracked(hasPendingCalls));
-  const sourceValue = () => {
-    const snapshot = untracked(source.snapshot);
-    return snapshot.status === 'error' ? undefined : snapshot.value;
-  };
+  // Never read from a source in error: it is written when resolved, and marked once reloading.
+  const sourceValue = () => untracked(source.value);
   // `set()` aborts a load in progress, and there is nothing to write into an error or no value.
   const canWrite = () => {
     const snapshot = untracked(source.snapshot);

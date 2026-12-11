@@ -46,16 +46,17 @@ context-sensitive `loader`, so the value falls back to `unknown[]`.
 - **Contention.** Calls in flight at the same time may land out of order, so the last response may
   carry an older write. Calls on different entities commute, and a commit only writes its entity,
   so a response is written unless a call on the same key overlapped it: a conflict in the sense of
-  transaction schedules. In flight runs from `mutationFn` to its settling, which `createMutation()`
-  reports (`notifyMutationSent`, `notifyMutationLanded`, the second before a queue releases the
-  next call): a queued call isn't in flight, so a `mutationQueue()` keyed by entity never contends.
+  transaction schedules. In flight runs from `mutationFn` to its settling: `createMutation()` tells
+  the view when a call leaves and when its response lands, the landing before a queue releases the
+  next call. A queued call isn't in flight, so a `mutationQueue()` keyed by entity never contends.
   An object is one entity; creations contend for the end of the list; a call pending when the view
-  was created counts as in flight since ever. Calls show in start order, rebuilt from the older
-  calls each success saw in flight (property-tested against random landing orders).
+  was created counts as in flight since ever. Calls show in start order, from the rank each call
+  of a mutation gets when it starts (property-tested against random landing orders). A call is
+  told by itself, never by its input: the same object sent twice is two calls.
 - **The reload.** From an `effect()`, once none of the view's mutations has a call pending (one per
   burst, as TkDodo describes for TanStack) and the load in progress ended, since Angular ignores
-  `reload()` during a load. A call aborted after it left reloads too (`notifyMutationAborted`):
-  the abort stops the client, not a write the server received.
+  `reload()` during a load. A call aborted after it left reloads too: the abort stops the
+  client, not a write the server received.
 - **No flash.** A call leaves `pendingInputs()` before its callbacks, so `createMutation()` tells the
   view first, through a listener keyed by the `pendingInputs` signal, which survives the adapters'
   spread: the view writes the response in the same task, or keeps the call shown until its reload

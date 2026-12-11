@@ -41,7 +41,9 @@ src/core/call-tracker.ts         # mutation()'s calls in flight and latest call,
 src/core/mutation-state.ts       # mutation()'s state and its pure transitions, not exported
 src/core/abort-error.ts          # neverSentError(), abortedError(), not exported; wasNeverSent(), exported
 src/core/mutation-scope.ts       # MutationScope and provideMutationScope(), exported: pending calls per injector subtree
-src/core/predicted.ts           # predictedResource(), insert(), update(), remove(): a view of a resource with the pending calls applied
+src/core/predicted.ts           # predictedResource(): a view of a resource with the pending calls applied
+src/core/predicted-changes.ts   # insert(), update(), remove(): how a call shows and how its response is written, by key
+src/core/predicted-contention.ts # whether a settled call overlapped another one on the same entity
 src/core/predicted.types.ts     # their public types, shipped as .d.ts
 src/core/call-listeners.ts       # how createMutation() tells predictedResource() a call left or settled, not exported
 src/rxjs-interop/index.ts        # entry `@ngsignal/mutation/rxjs-interop`

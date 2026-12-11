@@ -12,6 +12,11 @@ behavior: `concurrency.spec.ts` (supersession, the three modes, property-based t
 (the rest). Their shared helpers (`createMutation`, `createDeferred`, `sequencedMutationFn`,
 `spyOnPendingTasks`) are in `src/testing/mutation.ts`.
 
+`predictedResource()` follows the same rule: `predicted-changes.spec.ts` (what `insert()`,
+`update()` and `remove()` show and write, keys), `predicted-contention.spec.ts` (calls in flight
+at the same time) and `predicted.spec.ts` (reloads, real resources, the fast-check models, types).
+Their helpers (`fakeSource`, `controlledMutation`, `view`) are in `src/testing/predicted.ts`.
+
 Unit specs use `HttpClientTestingBackend`, which hides backend differences. The one exception
 to "one spec file per source file" is `*.integration.spec.ts`: real requests to the local server
 of `src/testing/http-test-server.ts`, through Angular's actual `FetchBackend` and

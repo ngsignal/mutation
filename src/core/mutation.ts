@@ -10,7 +10,13 @@ import {
   PendingTasks,
 } from '@angular/core';
 import { markMaybeSent, neverSentError, wasNeverSent } from './abort-error.js';
-import { notifyMutationAborted, notifyMutationLanded, notifyMutationSent, notifyMutationSettled } from './call-listeners.js';
+import {
+  exposePendingCalls,
+  notifyMutationAborted,
+  notifyMutationLanded,
+  notifyMutationSent,
+  notifyMutationSettled,
+} from './call-listeners.js';
 import { createCallTracker, type Call } from './call-tracker.js';
 import { createConcurrencyGate } from './concurrency.js';
 import {
@@ -106,6 +112,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
 
   const gate = createConcurrencyGate(options.concurrency);
   const calls = createCallTracker<TInput>(pendingTasks, destroyRef, named('pendingInputs'), scope);
+  exposePendingCalls(calls.pendingInputs, calls.pendingCalls);
   const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
 
   // Back to idle before aborting, so a call that an abort listener starts keeps its state.
@@ -129,7 +136,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     call.finish(() => {
       if (call.abortSignal.aborted) {
         if (wasSent) {
-          notifyMutationAborted(calls.pendingInputs, call.input);
+          runCallback(() => notifyMutationAborted(calls.pendingInputs, call));
         }
         return;
       }
@@ -182,11 +189,11 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       const task = untracked(() =>
         gate.run(() => {
           mutationFnStarted = true;
-          notifyMutationSent(calls.pendingInputs, input);
+          runCallback(() => notifyMutationSent(calls.pendingInputs, call));
           const response = adapter.run(input, { abortSignal: call.abortSignal, context: extra });
           // A side branch, subscribed before the gate: told before a queue lets the next call leave,
           // with no extra tick on the call itself.
-          const landed = () => notifyMutationLanded(calls.pendingInputs, input);
+          const landed = () => runCallback(() => notifyMutationLanded(calls.pendingInputs, call));
           void Promise.resolve(response).then(landed, landed);
           return response;
         }, call),
@@ -203,18 +210,16 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       }
       const error = err as TError;
       commit(call, { extra, wasSent: mutationFnStarted }, (current) => failed(current, error), (context) => {
-        notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: false });
+        runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: false }));
         runCallback(() => options.onError?.(error, call.input, context));
         runCallback(() => options.onSettled?.(undefined, error, call.input, context));
       });
       throw err;
     }
-    // Out of the `try`: nothing after a successful write can turn it into an error. Read while the
-    // call is still in flight: `finish()` takes it out.
-    const olderInFlight = calls.olderInFlight(call);
+    // Out of the `try`: nothing after a successful write can turn it into an error.
     commit(call, { extra, wasSent: true }, (current) => succeeded(current, result), (context) => {
       // Before the callbacks, like the signals: a call they start settles after this one.
-      notifyMutationSettled(calls.pendingInputs, { input: call.input, ok: true, output: result, olderInFlight });
+      runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: true, output: result }));
       runCallback(() => options.onSuccess?.(result, call.input, context));
       runCallback(() => options.onSettled?.(result, undefined, call.input, context));
     });

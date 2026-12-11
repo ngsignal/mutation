@@ -1,30 +1,51 @@
-/**
- * A call that settled: successful with its output and how many calls that started before it are
- * still in flight (the first ones of `pendingInputs()`), or failed.
- */
+import type { Signal } from '@angular/core';
+
+/** A call of a mutation: the same object from the time it leaves to the time it settles, whatever its input. */
+export interface CallRef {
+  readonly input: unknown;
+  /** Its rank among the calls of its mutation, in the order they started. */
+  readonly order: number;
+}
+
+/** A call that settled: successful with its output, or failed. */
 export type SettledCall =
   | {
-      readonly input: unknown;
+      readonly call: CallRef;
       readonly ok: true;
       readonly output: unknown;
-      readonly olderInFlight: number;
     }
-  | { readonly input: unknown; readonly ok: false };
+  | { readonly call: CallRef; readonly ok: false };
 
 /** What a view hears of the calls of a mutation. A call aborted by `reset()` or destroy never settles. */
 export interface CallListener {
   /** The call leaves: its `mutationFn` runs, after its turn in a queue and its debounce. */
-  sent(input: unknown): void;
+  sent(call: CallRef): void;
   /** The call's response landed, before a queue lets the next call leave. */
-  landed(input: unknown): void;
+  landed(call: CallRef): void;
   /** The call settled, before its callbacks. */
-  settled(call: SettledCall): void;
+  settled(settled: SettledCall): void;
   /** The call was aborted by `reset()` or destroy after it left: the server may have applied it. */
-  aborted(input: unknown): void;
+  aborted(call: CallRef): void;
 }
 
 // Created on first use: `sideEffects: false` forbids module-level allocations.
 let listenersById: WeakMap<object, Set<CallListener>> | undefined;
+let pendingCallsById: WeakMap<object, () => readonly CallRef[]> | undefined;
+
+/** Called by `createMutation()`: how a view reads the calls behind its `pendingInputs` signal, `id`. */
+export function exposePendingCalls(id: object, read: () => readonly CallRef[]): void {
+  pendingCallsById ??= new WeakMap();
+  pendingCallsById.set(id, read);
+}
+
+/**
+ * The calls behind a `pendingInputs` signal, in its order and tracked like it: two calls with the
+ * same input are two calls. A `MutationRef` implemented by hand gets a new call per read.
+ */
+export function pendingCallsOf(pendingInputs: Signal<readonly unknown[]>): readonly CallRef[] {
+  const inputs = pendingInputs();
+  return pendingCallsById?.get(pendingInputs)?.() ?? inputs.map((input, order) => ({ input, order }));
+}
 
 /**
  * Listens to the calls of the mutation identified by `id`, its `pendingInputs` signal: an adapter
@@ -44,23 +65,23 @@ export function onMutationCalls(id: object, listener: CallListener): () => void 
 }
 
 /** Called by `createMutation()` when a call's `mutationFn` runs. */
-export function notifyMutationSent(id: object, input: unknown): void {
-  notify(id, (listener) => listener.sent(input));
+export function notifyMutationSent(id: object, call: CallRef): void {
+  notify(id, (listener) => listener.sent(call));
 }
 
 /** Called by `createMutation()` when a call's `mutationFn` resolves or rejects. */
-export function notifyMutationLanded(id: object, input: unknown): void {
-  notify(id, (listener) => listener.landed(input));
+export function notifyMutationLanded(id: object, call: CallRef): void {
+  notify(id, (listener) => listener.landed(call));
 }
 
 /** Called by `createMutation()` for each call that settles without being aborted. */
-export function notifyMutationSettled(id: object, call: SettledCall): void {
-  notify(id, (listener) => listener.settled(call));
+export function notifyMutationSettled(id: object, settled: SettledCall): void {
+  notify(id, (listener) => listener.settled(settled));
 }
 
 /** Called by `createMutation()` for each call aborted after its `mutationFn` ran. */
-export function notifyMutationAborted(id: object, input: unknown): void {
-  notify(id, (listener) => listener.aborted(input));
+export function notifyMutationAborted(id: object, call: CallRef): void {
+  notify(id, (listener) => listener.aborted(call));
 }
 
 function notify(id: object, tell: (listener: CallListener) => void): void {

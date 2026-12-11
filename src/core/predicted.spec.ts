@@ -3,249 +3,29 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import {
   ApplicationRef,
   createEnvironmentInjector,
+  ErrorHandler,
   EnvironmentInjector,
   PLATFORM_ID,
   provideZonelessChangeDetection,
   resource,
   resourceFromSnapshots,
   signal,
-  untracked,
-  type Resource,
-  type ResourceSnapshot,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
-import { createDeferred, createMutation, nextTask } from '../testing/mutation';
+import { createDeferred, nextTask } from '../testing/mutation';
+import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type FakeSource, type User } from '../testing/predicted';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
-import type { MutationOptions } from './mutation.types';
-import { insert, predictedResource, remove, update } from './predicted';
+import { predictedResource } from './predicted';
+import { insert, remove, update } from './predicted-changes';
 import type { PredictedMutation, PredictedResource } from './predicted.types';
-
-interface User {
-  id: string;
-  name: string;
-}
-
-const ada: User = { id: 'a', name: 'Ada' };
-const bob: User = { id: 'b', name: 'Bob' };
 
 beforeEach(() => {
   TestBed.configureTestingModule({
     providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
   });
-});
-
-function resolved<T>(value: T): ResourceSnapshot<T> {
-  return { status: 'resolved', value };
-}
-
-/**
- * A source whose snapshot the test sets by hand. Its `reload()` behaves like Angular's: ignored when
- * idle or loading, else the source is reloading until the test sets the server's answer.
- */
-function fakeSource<T>(initial: ResourceSnapshot<T>) {
-  const snapshot = signal(initial);
-  const reload = vi.fn(() => {
-    const current = untracked(snapshot);
-    if (current.status === 'idle' || current.status === 'loading') {
-      return false;
-    }
-    snapshot.set({ status: 'reloading', value: current.status === 'error' ? (undefined as T) : current.value });
-    return true;
-  });
-  const update = vi.fn((updater: (value: T) => T) => {
-    const current = untracked(snapshot);
-    snapshot.set({ status: 'local', value: updater((current as { value: T }).value) });
-  });
-  return { source: Object.assign(resourceFromSnapshots(snapshot), { reload, update }), snapshot, reload, update };
-}
-
-/** A mutation whose calls each wait for the test to settle them, oldest first. By default, the server echoes the input. */
-function controlledMutation<TInput, TOutput = TInput>(
-  options: { onSuccess?: () => void; concurrency?: MutationOptions<TInput, TOutput>['concurrency'] } = {},
-) {
-  const pending: { deferred: ReturnType<typeof createDeferred<TOutput>>; input: TInput }[] = [];
-  const ref = createMutation<TInput, TOutput>({
-    mutationFn: (input) => {
-      const deferred = createDeferred<TOutput>();
-      pending.push({ deferred, input });
-      return deferred.promise;
-    },
-    onSuccess: options.onSuccess,
-    concurrency: options.concurrency,
-  });
-  return {
-    ref,
-    succeed: (output?: TOutput) => {
-      const { deferred, input } = pending.shift()!;
-      deferred.resolve(output ?? (input as unknown as TOutput));
-      return nextTask();
-    },
-    /** Settles the latest call still waiting, as a response that lands before older ones. */
-    succeedLatest: () => {
-      const { deferred, input } = pending.pop()!;
-      deferred.resolve(input as unknown as TOutput);
-      return nextTask();
-    },
-    fail: () => {
-      pending.shift()!.deferred.reject(new Error('refused'));
-      return nextTask();
-    },
-  };
-}
-
-/** Settles the calls, then lets the view's effect run. */
-async function settled(step: Promise<void>): Promise<void> {
-  await step;
-  TestBed.tick();
-}
-
-type FakeSource<T> = Resource<T> & { reload(): boolean; update(updater: (value: T) => T): void };
-
-function view<T extends readonly User[] | undefined>(
-  source: FakeSource<T>,
-  mutations: readonly PredictedMutation<readonly User[], string, Partial<User>>[],
-) {
-  // Cast: a conditional type on a generic `T` stays unresolved, the type tests below check the real calls.
-  const users = TestBed.runInInjectionContext(() => predictedResource(source as unknown as FakeSource<User[]>, { key: 'id', mutations }));
-  return users as unknown as PredictedResource<T>;
-}
-
-describe('insert()', () => {
-  it('shows a pending input at the end of the list, and drops it when the call fails', async () => {
-    const { source } = fakeSource(resolved([ada]));
-    const create = controlledMutation<User>();
-    const users = view(source, [insert(create.ref)]);
-
-    void create.ref.mutate(bob);
-    expect(users.value()).toEqual([ada, bob]);
-
-    await create.fail();
-    expect(users.value()).toEqual([ada]);
-  });
-
-  it('skips an entity whose key is already in the list: the server version wins', () => {
-    const { source } = fakeSource(resolved([ada]));
-    const create = controlledMutation<User>();
-    const users = view(source, [insert(create.ref)]);
-
-    void create.ref.mutate({ id: 'a', name: 'Ada (draft)' });
-
-    expect(users.value()).toEqual([ada]);
-  });
-
-  it('appends an entity without a key', () => {
-    interface Draft {
-      id?: string;
-      name: string;
-    }
-    const { source } = fakeSource(resolved<Draft[]>([ada]));
-    const create = controlledMutation<Draft>();
-    const drafts = TestBed.runInInjectionContext(() =>
-      predictedResource(source, { key: (draft) => draft.id, mutations: [insert(create.ref)] }),
-    );
-
-    void create.ref.mutate({ name: 'Cy' });
-    void create.ref.mutate({ name: 'Cy' });
-
-    expect(drafts.value()).toEqual([ada, { name: 'Cy' }, { name: 'Cy' }]);
-  });
-
-  it('appends an entity without the key field', () => {
-    interface Draft {
-      id?: string;
-      name: string;
-    }
-    const { source } = fakeSource(resolved<Draft[]>([ada]));
-    const create = controlledMutation<Draft>();
-    const drafts = TestBed.runInInjectionContext(() => predictedResource(source, { key: 'id', mutations: [insert(create.ref)] }));
-
-    void create.ref.mutate({ name: 'Cy' });
-    void create.ref.mutate({ name: 'Cy' });
-
-    expect(drafts.value()).toEqual([ada, { name: 'Cy' }, { name: 'Cy' }]);
-  });
-
-});
-
-describe('update()', () => {
-  it('merges the input into the entity with the same key, and drops it when the call fails', async () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const rename = controlledMutation<Pick<User, 'id' | 'name'>>();
-    const users = view(source, [update(rename.ref)]);
-
-    void rename.ref.mutate({ id: 'b', name: 'Robert' });
-    expect(users.value()).toEqual([ada, { id: 'b', name: 'Robert' }]);
-
-    await rename.fail();
-    expect(users.value()).toEqual([ada, bob]);
-  });
-
-  it('applies the pending calls in call order: the latest one wins', () => {
-    const { source } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<User>();
-    const users = view(source, [update(rename.ref)]);
-
-    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
-    void rename.ref.mutate({ id: 'a', name: 'Ada Lovelace' });
-
-    expect(users.value()).toEqual([{ id: 'a', name: 'Ada Lovelace' }]);
-  });
-
-  it('leaves the list as is when no entity has the key, or the input has none', () => {
-    const { source } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<Partial<User>>();
-    const users = view(source, [update(rename.ref)]);
-
-    void rename.ref.mutate({ id: 'z', name: 'Zoe' });
-    void rename.ref.mutate({ name: 'nobody' });
-
-    expect(users.snapshot()).toBe(source.snapshot());
-  });
-
-  it('merges the input into the object of an object resource', async () => {
-    const { source } = fakeSource(resolved<User>(ada));
-    const rename = controlledMutation<Partial<User>>();
-    const profile = TestBed.runInInjectionContext(() => predictedResource(source, { mutations: [update(rename.ref)] }));
-
-    void rename.ref.mutate({ name: 'Ada L.' });
-    void rename.ref.mutate({ name: 'Ada Lovelace' });
-    expect(profile.value()).toEqual({ id: 'a', name: 'Ada Lovelace' });
-
-    await rename.fail();
-    await rename.fail();
-    expect(profile.value()).toEqual(ada);
-  });
-
-});
-
-describe('remove()', () => {
-  it('hides the entity given as input, and shows it again when the call fails', async () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const del = controlledMutation<User>();
-    const users = view(source, [remove(del.ref)]);
-
-    void del.ref.mutate(ada);
-    expect(users.value()).toEqual([bob]);
-
-    await del.fail();
-    expect(users.value()).toEqual([ada, bob]);
-  });
-
-  it('hides the entity whose key is the input, and leaves the list as is for an unknown key', () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const del = controlledMutation<string>();
-    const users = view(source, [remove(del.ref)]);
-
-    void del.ref.mutate('z');
-    expect(users.snapshot()).toBe(source.snapshot());
-
-    void del.ref.mutate('b');
-    expect(users.value()).toEqual([ada]);
-  });
-
 });
 
 describe('reloading, isolated from commits by reload: true', () => {
@@ -262,6 +42,37 @@ describe('reloading, isolated from commits by reload: true', () => {
 
     snapshot.set(resolved([{ id: 'a', name: 'Ada (server)' }]));
     expect(users.value()).toEqual([{ id: 'a', name: 'Ada (server)' }]);
+  });
+
+  it('stops showing a call once its reload ends, even with the very same value, e.g. kept by equal', async () => {
+    const list = [ada];
+    const { source, snapshot } = fakeSource(resolved(list));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada L.' }]);
+
+    snapshot.set(resolved(list));
+    TestBed.tick();
+
+    expect(users.value()).toBe(list);
+  });
+
+  it('stops showing a call once its reload fails: the value shows as is when it comes back', async () => {
+    const list = [ada];
+    const { source, snapshot } = fakeSource(resolved(list));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    snapshot.set({ status: 'error', error: new Error('offline') });
+    TestBed.tick();
+    snapshot.set(resolved(list));
+
+    expect(users.value()).toBe(list);
   });
 
   it('reloads after a failure too: the write may have been applied', async () => {
@@ -476,6 +287,21 @@ describe('predictedResource()', () => {
     expect(users.value()).toEqual([{ id: 'a', name: 'second' }]);
   });
 
+  it('tells a pending call from an older one with the same input: it applies after the successes in between', async () => {
+    const { source } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref, { reload: true })]);
+    const draft = { id: 'a', name: 'draft' };
+
+    void rename.ref.mutate(draft);
+    void rename.ref.mutate({ id: 'a', name: 'other' });
+    await rename.succeedLatest();
+    await rename.succeed();
+    void rename.ref.mutate(draft);
+
+    expect(users.value()).toEqual([{ id: 'a', name: 'draft' }]);
+  });
+
   it('keeps the status of the source, and returns its snapshot when no call shows', () => {
     const { source, snapshot } = fakeSource<User[]>({ status: 'loading', value: [] });
     const create = controlledMutation<User>();
@@ -560,216 +386,21 @@ describe('predictedResource()', () => {
 });
 
 describe("committing the server's response (the default)", () => {
-  it('writes an insert response into the source, without a reload, and without the old value in between', async () => {
-    const { source, reload } = fakeSource(resolved([ada]));
-    const create = controlledMutation<User>();
-    const users = view(source, [insert(create.ref)]);
-    const shown: unknown[] = [];
-
-    void create.ref.mutate({ id: 'tmp', name: 'Bob' });
-    shown.push(users.value());
-    await settled(create.succeed(bob));
-    shown.push(users.value());
-
-    expect(shown).toEqual([
-      [ada, { id: 'tmp', name: 'Bob' }],
-      [ada, bob],
-    ]);
-    expect(source.value()).toEqual([ada, bob]);
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('replaces the entity of the same key when an insert response is already in the source', async () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const create = controlledMutation<User>();
-    view(source, [insert(create.ref)]);
-
-    void create.ref.mutate({ id: 'a', name: 'Ada (draft)' });
-    await create.succeed({ id: 'a', name: 'Ada (server)' });
-
-    expect(source.value()).toEqual([{ id: 'a', name: 'Ada (server)' }, bob]);
-  });
-
-  it('merges an update response into the entity, or into the object of an object resource', async () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const rename = controlledMutation<User>();
-    view(source, [update(rename.ref)]);
-    const { source: profileSource } = fakeSource(resolved<User>(ada));
-    const renameProfile = controlledMutation<Partial<User>>();
-    TestBed.runInInjectionContext(() => predictedResource(profileSource, { mutations: [update(renameProfile.ref)] }));
-
-    void rename.ref.mutate({ id: 'b', name: 'Robert' });
-    await rename.succeed({ id: 'b', name: 'Robert (server)' });
-    void renameProfile.ref.mutate({ name: 'Ada L.' });
-    await renameProfile.succeed();
-
-    expect(source.value()).toEqual([ada, { id: 'b', name: 'Robert (server)' }]);
-    expect(profileSource.value()).toEqual({ id: 'a', name: 'Ada L.' });
-  });
-
-  it('removes the entity of a successful remove from the source, from its input', async () => {
-    const { source } = fakeSource(resolved([ada, bob]));
-    const del = controlledMutation<string, void>();
-    view(source, [remove(del.ref)]);
-
-    void del.ref.mutate('a');
-    await del.succeed();
-
-    expect(source.value()).toEqual([bob]);
-  });
-
-  it('writes nothing when calls overlap, since their responses may land out of order, and reloads once', async () => {
-    const { source, snapshot, reload, update: write } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<User>();
-    const users = view(source, [update(rename.ref)]);
-    const older = { id: 'a', name: 'Ada L.' };
-    const newer = { id: 'a', name: 'Ada Lovelace' };
-
-    void rename.ref.mutate(older);
-    void rename.ref.mutate(newer);
-    // The newer call's response lands first, then the older one's.
-    await settled(rename.succeedLatest());
-    expect(users.value()).toEqual([newer]);
-    await settled(rename.succeed());
-
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
-    expect(users.value()).toEqual([newer]);
-    snapshot.set(resolved([older]));
-    expect(users.value()).toEqual([older]);
-  });
-
-  it('writes each response of a queue on one entity: a call leaves once the previous one landed', async () => {
-    const { source, reload, update: write } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<User>({ concurrency: 'queue' });
-    const users = view(source, [update(rename.ref)]);
-
-    void rename.ref.mutate({ id: 'a', name: 'first' });
-    void rename.ref.mutate({ id: 'a', name: 'second' });
-    await Promise.resolve();
-    await settled(rename.succeed());
-    expect(source.value()).toEqual([{ id: 'a', name: 'first' }]);
-    expect(users.value()).toEqual([{ id: 'a', name: 'second' }]);
-    await settled(rename.succeed());
-
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(source.value()).toEqual([{ id: 'a', name: 'second' }]);
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('writes each response of mutations sharing a queue per entity, with no request', async () => {
-    const { source, reload } = fakeSource(resolved([ada, bob]));
-    const queue = mutationQueue();
-    const rename = controlledMutation<User>({ concurrency: { queue, key: (user) => user.id } });
-    const del = controlledMutation<string, void>({ concurrency: { queue, key: (id) => id } });
-    view(source, [update(rename.ref), remove(del.ref)]);
-
-    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
-    void del.ref.mutate('a');
-    void rename.ref.mutate({ id: 'b', name: 'Robert' });
-    await Promise.resolve();
-    await settled(rename.succeedLatest());
-    await settled(rename.succeed());
-    await settled(del.succeed());
-
-    expect(source.value()).toEqual([{ id: 'b', name: 'Robert' }]);
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing for a call already pending when the view was created: it missed when the call left', async () => {
-    const { source, reload, update: write } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<User>();
-    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
-    view(source, [update(rename.ref)]);
-    void rename.ref.mutate({ id: 'a', name: 'Ada Lovelace' });
-
-    await settled(rename.succeedLatest());
-    await settled(rename.succeed());
-
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it('writes the response of a call that a call aborted in flight overlapped, then reloads for the aborted one', async () => {
-    const { source, reload } = fakeSource(resolved([ada]));
-    const rename = controlledMutation<User>();
-    const other = controlledMutation<User>();
-    view(source, [update(rename.ref), update(other.ref)]);
-
-    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
-    void other.ref.mutate({ id: 'a', name: 'Ada again' }).catch(() => undefined);
-    other.ref.reset();
-    await settled(rename.succeed());
-    // Its response lands later, and changes nothing.
-    await settled(other.succeed());
-
-    expect(source.value()).toEqual([{ id: 'a', name: 'Ada L.' }]);
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it('reloads after a mutationFn that throws before returning: the call never left', async () => {
-    const { source, reload, update: write } = fakeSource(resolved([ada]));
+  it('keeps the call successful when the view throws, e.g. from its key function, and reports it to ErrorHandler', async () => {
+    const handleError = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError').mockImplementation(() => undefined);
+    const { source } = fakeSource(resolved([ada]));
+    const onSuccess = vi.fn();
     const rename = TestBed.runInInjectionContext(() =>
-      mutation({
-        mutationFn: (_user: User): Promise<User> => {
-          throw new Error('invalid');
-        },
-      }),
+      mutation((user: User): Promise<Partial<User>> => Promise.resolve({ name: user.name }), { onSuccess }),
     );
-    view(source, [update(rename)]);
+    TestBed.runInInjectionContext(() =>
+      predictedResource(source, { key: (user) => (user.id as string).trim(), mutations: [update(rename)] }),
+    );
 
-    await rename.mutate({ id: 'a', name: 'Ada L.' }).catch(() => undefined);
-    TestBed.tick();
+    await expect(rename.mutate({ id: 'a', name: 'Ada L.' })).resolves.toEqual({ name: 'Ada L.' });
 
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it('writes each response when overlapping calls touch different entities, with no request', async () => {
-    const { source, reload } = fakeSource(resolved([ada, bob]));
-    const rename = controlledMutation<User>();
-    const del = controlledMutation<string, void>();
-    view(source, [update(rename.ref), remove(del.ref)]);
-
-    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
-    void rename.ref.mutate({ id: 'b', name: 'Robert' });
-    void del.ref.mutate('c');
-    await settled(rename.succeedLatest());
-    await settled(del.succeed());
-    await settled(rename.succeed());
-
-    expect(source.value()).toEqual([{ id: 'a', name: 'Ada L.' }, { id: 'b', name: 'Robert' }]);
-    expect(reload).not.toHaveBeenCalled();
-  });
-
-  it('writes nothing for overlapping creations: the server decides their order in the list', async () => {
-    const { source, reload, update: write } = fakeSource(resolved([ada]));
-    const create = controlledMutation<User>();
-    const users = view(source, [insert(create.ref)]);
-
-    void create.ref.mutate(bob);
-    void create.ref.mutate({ id: 'c', name: 'Cy' });
-    await settled(create.succeed());
-    await settled(create.succeed());
-
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
-    expect(users.value()).toEqual([ada, bob, { id: 'c', name: 'Cy' }]);
-  });
-
-  it('writes nothing when calls overlap on an object resource, which is one entity, and reloads once', async () => {
-    const { source, reload, update: write } = fakeSource(resolved<User>(ada));
-    const rename = controlledMutation<Partial<User>>();
-    const rest = controlledMutation<Partial<User>>();
-    TestBed.runInInjectionContext(() => predictedResource(source, { mutations: [update(rename.ref), update(rest.ref)] }));
-
-    void rename.ref.mutate({ name: 'Ada L.' });
-    void rest.ref.mutate({ id: 'a2' });
-    await settled(rename.succeed());
-    await settled(rest.succeed());
-
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
+    expect(onSuccess).toHaveBeenCalledOnce();
+    expect(handleError).toHaveBeenCalledWith(expect.any(TypeError));
   });
 
   it('still reloads after a failure: the write may have been applied', async () => {
@@ -1054,49 +685,6 @@ describe('with real resources', () => {
 });
 
 describe('properties', () => {
-  const usersArb = fc
-    .uniqueArray(fc.constantFrom('a', 'b', 'c', 'd', 'e'), { maxLength: 5 })
-    .map((ids) => ids.map((id) => ({ id, name: `user ${id}` })));
-  const idArb = fc.constantFrom('a', 'b', 'c', 'd', 'e', 'z');
-
-  it('returns the very same list when a pending call changes nothing', () => {
-    fc.assert(
-      fc.property(usersArb, idArb, fc.constantFrom('insert', 'update', 'remove'), (list, id, kind) => {
-        fc.pre(kind === 'insert' ? list.some((user) => user.id === id) : !list.some((user) => user.id === id));
-        const { source } = fakeSource(resolved(list));
-        const m = controlledMutation<User>();
-        const change = kind === 'insert' ? insert(m.ref) : kind === 'update' ? update(m.ref) : remove(m.ref);
-        const users = view(source, [change]);
-
-        void m.ref.mutate({ id, name: 'changed' });
-
-        expect(users.snapshot()).toBe(source.snapshot());
-      }),
-    );
-  });
-
-  it('changes only the entity of the key, and never duplicates a key', () => {
-    fc.assert(
-      fc.property(usersArb, idArb, fc.constantFrom('insert', 'update', 'remove'), (list, id, kind) => {
-        const { source } = fakeSource(resolved(list));
-        const m = controlledMutation<User>();
-        const change = kind === 'insert' ? insert(m.ref) : kind === 'update' ? update(m.ref) : remove(m.ref);
-        const users = view(source, [change]);
-
-        void m.ref.mutate({ id, name: 'changed' });
-        const shown = users.value();
-
-        expect(new Set(shown.map((user) => user.id)).size).toBe(shown.length);
-        for (const user of list.filter((other) => other.id !== id)) {
-          expect(shown).toContain(user);
-        }
-        const target = shown.find((user) => user.id === id);
-        const expected = kind === 'remove' ? undefined : kind === 'insert' ? (list.find((user) => user.id === id) ?? { id, name: 'changed' }) : list.some((user) => user.id === id) ? { id, name: 'changed' } : undefined;
-        expect(target).toEqual(expected);
-      }),
-    );
-  });
-
   /** A real resource over an in-memory server, its loads landing when fast-check's scheduler picks. */
   function serverResource(scheduler: fc.Scheduler, server: { users: User[]; loads?: number }) {
     return TestBed.runInInjectionContext(() =>
@@ -1214,7 +802,7 @@ describe('properties', () => {
         fc.constantFrom<'parallel' | 'queue' | 'per entity'>('parallel', 'queue', 'per entity'),
         fc.array(stepArb, { maxLength: 12 }),
         async (scheduler, mode, steps) => {
-          const server = { users: [ada], loads: 0 };
+          const server = { users: [ada], loads: 0, renamesOfNobody: 0 };
           const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
           // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
           const outcomes = new Map<string, Outcome>();
@@ -1232,6 +820,7 @@ describe('properties', () => {
             rename: mutation({
               mutationFn: (user: User) =>
                 send(user, () => {
+                  server.renamesOfNobody += server.users.some((other) => other.id === user.id) ? 0 : 1;
                   server.users = server.users.map((other) => (other.id === user.id ? user : other));
                   return user;
                 }),
@@ -1271,135 +860,15 @@ describe('properties', () => {
           await settleAll(scheduler);
           expect(users.value()).toEqual(server.users);
           expect(users.snapshot()).toBe(source.snapshot());
-          // Queued per entity, renames and deletes that succeed write each response: no reload.
-          const writesAreOrdered = mode === 'per entity' && steps.every((step) => step === 'land' || (step.kind !== 'create' && step.outcome === 'ok'));
+          // Queued per entity, renames and deletes that succeed write each response: no reload, unless
+          // a rename reached no user, whose response has no entity to be written into.
+          const writesAreOrdered = mode === 'per entity' && server.renamesOfNobody === 0 && steps.every((step) => step === 'land' || (step.kind !== 'create' && step.outcome === 'ok'));
           expect(writesAreOrdered ? server.loads : 1).toBe(1);
         },
       ),
       { numRuns: 100 },
     );
   }, 60_000);
-});
-
-describe('composite keys', () => {
-  interface Membership {
-    userId: string;
-    teamId: string;
-    role: string;
-  }
-  const adaRed: Membership = { userId: 'a', teamId: 'red', role: 'member' };
-  const adaBlue: Membership = { userId: 'a', teamId: 'blue', role: 'member' };
-  const bobRed: Membership = { userId: 'b', teamId: 'red', role: 'member' };
-
-  function memberships(source: FakeSource<Membership[]>, mutations: readonly PredictedMutation<readonly Membership[], readonly string[], Partial<Membership>>[]) {
-    return TestBed.runInInjectionContext(() => predictedResource(source, { key: ['userId', 'teamId'], mutations }));
-  }
-
-  it('reads no key from an input missing one of the fields: it reaches no row', () => {
-    const { source } = fakeSource(resolved([adaRed, adaBlue]));
-    const promote = controlledMutation<{ userId: string; role: string }, Membership>();
-    const rows = memberships(source, [update(promote.ref)]);
-
-    void promote.ref.mutate({ userId: 'a', role: 'owner' });
-    TestBed.tick();
-
-    expect(rows.value()).toEqual([adaRed, adaBlue]);
-  });
-
-  it('reads a key from a function too: the same row as from its fields', () => {
-    const { source } = fakeSource(resolved([adaRed, adaBlue]));
-    const promote = controlledMutation<Membership>();
-    const rows = TestBed.runInInjectionContext(() =>
-      predictedResource(source, {
-        key: (row) => (row.userId === undefined || row.teamId === undefined ? undefined : [row.userId, row.teamId]),
-        mutations: [update(promote.ref)],
-      }),
-    );
-
-    void promote.ref.mutate({ ...adaBlue, role: 'owner' });
-    TestBed.tick();
-
-    expect(rows.value()).toEqual([adaRed, { ...adaBlue, role: 'owner' }]);
-  });
-
-  it('compares a tuple key by value: an update, an insert and a remove reach the right row', async () => {
-    const { source } = fakeSource(resolved([adaRed, adaBlue, bobRed]));
-    const promote = controlledMutation<Membership>();
-    const join = controlledMutation<Membership>();
-    const leave = controlledMutation<readonly [string, string], void>();
-    const rows = memberships(source, [insert(join.ref), update(promote.ref), remove(leave.ref)]);
-
-    void promote.ref.mutate({ userId: 'a', teamId: 'blue', role: 'owner' });
-    void join.ref.mutate({ ...bobRed, role: 'guest' });
-    void leave.ref.mutate(['a', 'red']);
-    TestBed.tick();
-    expect(rows.value()).toEqual([
-      { userId: 'a', teamId: 'blue', role: 'owner' },
-      { userId: 'b', teamId: 'red', role: 'member' },
-    ]);
-
-    await settled(promote.succeed());
-    await settled(join.succeed());
-    await settled(leave.succeed());
-    expect(source.value()).toEqual([
-      { userId: 'a', teamId: 'blue', role: 'owner' },
-      { userId: 'b', teamId: 'red', role: 'guest' },
-    ]);
-  });
-
-  it('removes by the entity as well as by its tuple key', async () => {
-    const { source } = fakeSource(resolved([adaRed, adaBlue]));
-    const leave = controlledMutation<Membership, void>();
-    const rows = memberships(source, [remove(leave.ref)]);
-
-    void leave.ref.mutate({ ...adaBlue });
-    TestBed.tick();
-
-    expect(rows.value()).toEqual([adaRed]);
-  });
-
-  it('writes the responses of overlapping calls on different composite entities, and reloads for the same one', async () => {
-    const { source, reload, update: write } = fakeSource(resolved([adaRed, adaBlue]));
-    const promote = controlledMutation<Membership>();
-    memberships(source, [update(promote.ref)]);
-
-    void promote.ref.mutate({ ...adaRed, role: 'owner' });
-    void promote.ref.mutate({ ...adaBlue, role: 'owner' });
-    await settled(promote.succeed());
-    await settled(promote.succeed());
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(reload).not.toHaveBeenCalled();
-
-    // The same membership, built anew: equal by value, so the calls contend.
-    void promote.ref.mutate({ ...adaRed, role: 'member' });
-    void promote.ref.mutate({ userId: 'a', teamId: 'red', role: 'guest' });
-    await settled(promote.succeed());
-    await settled(promote.succeed());
-    expect(write).toHaveBeenCalledTimes(2);
-    expect(reload).toHaveBeenCalledOnce();
-  });
-
-  it('never mistakes a string for the JSON of a tuple', () => {
-    interface Row {
-      id: string;
-      composite: boolean;
-    }
-    const tuple = { id: 'a', composite: true };
-    const lookalike = { id: 'a', composite: false };
-    const { source } = fakeSource(resolved<Row[]>([tuple, lookalike]));
-    const removeByKey = controlledMutation<string | readonly string[], void>();
-    const rows = TestBed.runInInjectionContext(() =>
-      predictedResource(source, {
-        key: (row): string | string[] => (row.composite ? [row.id!] : JSON.stringify([row.id])),
-        mutations: [remove(removeByKey.ref)],
-      }),
-    );
-
-    void removeByKey.ref.mutate(['a']);
-    TestBed.tick();
-
-    expect(rows.value()).toEqual([lookalike]);
-  });
 });
 
 describe('types', () => {

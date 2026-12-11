@@ -22,8 +22,6 @@ import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, 
 interface ConfirmedCall {
   readonly change: Change;
   readonly call: CallRef;
-  /** Its mutation's calls that started before it and were still pending: it applies after them. */
-  readonly after: readonly CallRef[];
   /** True until the reload it waits for starts: until then, it shows whatever the source holds. */
   readonly owesReload: boolean;
   /** Then, it shows while the source holds this value, until the reload ends and it is forgotten. */
@@ -130,7 +128,7 @@ function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCa
           return;
         }
         if (settled.ok) {
-          const entry: ConfirmedCall = { change, call: settled.call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
+          const entry: ConfirmedCall = { change, call: settled.call, owesReload: true, sourceValue: undefined };
           confirmed.update((calls) => [...calls, entry]);
         }
         reloadWanted.set(true);
@@ -207,34 +205,14 @@ function forgetOnceReloaded(source: Source<unknown>, confirmed: WritableSignal<r
   );
 }
 
-/** Each change applies its calls in the order they started, successful and pending alike. */
+/** Each change applies its calls in the order they started, successful and pending alike: a response can land before an older call's. */
 function applyChanges({ changes, key }: KeyedChanges, sourceValue: unknown, confirmed: readonly ConfirmedCall[]): unknown {
   let value = sourceValue;
   for (const change of changes) {
-    for (const input of inCallOrder(pendingCallsOf(change.pendingInputs), confirmed.filter((call) => call.change === change))) {
-      value = change.apply(value, input, key);
+    const calls = [...pendingCallsOf(change.pendingInputs), ...confirmed.filter((success) => success.change === change).map((success) => success.call)];
+    for (const call of calls.sort((first, second) => first.order - second.order)) {
+      value = change.apply(value, call.input, key);
     }
   }
   return value;
-}
-
-/**
- * The inputs of a change in the order their calls started, pending and successful alike. A response
- * can land before an older call's, so the order of success isn't the order of calls. Each successful
- * call recorded the older calls still pending when it settled (`after`): a pending call is older
- * than it if listed there, and an earlier success is older than it unless that success listed it.
- */
-function inCallOrder(pending: readonly CallRef[], confirmed: readonly ConfirmedCall[]): unknown[] {
-  const order: { readonly call: CallRef; readonly after?: readonly CallRef[] }[] = pending.map((call) => ({ call }));
-  for (const success of confirmed) {
-    let index = 0;
-    order.forEach((item, position) => {
-      const isOlder = item.after ? !item.after.includes(success.call) : success.after.includes(item.call);
-      if (isOlder) {
-        index = position + 1;
-      }
-    });
-    order.splice(index, 0, success);
-  }
-  return order.map((item) => item.call.input);
 }

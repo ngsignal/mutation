@@ -11,10 +11,10 @@ import {
   type SettledCall,
 } from './call-listeners';
 
-const SENT = { input: 'input' };
-const ABORTED = { input: 'aborted' };
-const CALL = { call: SENT, ok: true as const, output: 'output', olderPending: [] };
-const FAILED = { call: { input: 'failed' }, ok: false as const };
+const SENT = { input: 'input', order: 0 };
+const ABORTED = { input: 'aborted', order: 1 };
+const CALL = { call: SENT, ok: true as const, output: 'output' };
+const FAILED = { call: { input: 'failed', order: 2 }, ok: false as const };
 
 function listener() {
   return {
@@ -37,14 +37,17 @@ describe('call listeners', () => {
 
   it('reads the calls a mutation exposes behind its pending inputs, or one call per input of another signal', () => {
     const pendingInputs = signal(['same', 'same']);
-    const calls = [{ input: 'same' }, { input: 'same' }];
+    const calls = [
+      { input: 'same', order: 0 },
+      { input: 'same', order: 1 },
+    ];
     exposePendingCalls(pendingInputs, () => calls);
 
     const [first, second] = pendingCallsOf(pendingInputs);
     expect([first, second]).toEqual(calls);
     expect(first).toBe(calls[0]);
     expect(second).toBe(calls[1]);
-    expect(pendingCallsOf(signal(['by hand']))).toEqual([{ input: 'by hand' }]);
+    expect(pendingCallsOf(signal(['by hand']))).toEqual([{ input: 'by hand', order: 0 }]);
   });
 
   it('tells every listener of the id that a call left, landed, then settled', () => {

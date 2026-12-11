@@ -50,14 +50,14 @@ gets a new hook here, not a wrapper around the returned ref.
   callbacks see it out of `pendingInputs()` / `isPending()` and a `reset()` they call doesn't
   abort its signal; then `commit` writes the signals and runs the callbacks, after notifying
   `predictedResource()` (`notifyMutationSettled`, `call-listeners.ts`), so a view records the call
-  before the calls a callback starts. A success also passes its output and `olderPending`, the
-  older calls still pending, read before `finish()` takes the call out of the tracker; then its pending
+  before the calls a callback starts. A success also passes its output; then its pending
   task is released, so a call a callback starts keeps the app unstable. `notifyMutationSent` tells
   the view when `mutationFn` runs, after the queue and the debounce: the view judges overlaps on
   the time a call is in flight, not the time it waits. `commit()` passes `wasSent`: a call aborted
   after it left calls `notifyMutationAborted`, so the view reloads. Each notification passes the
   `Call` itself, and `exposePendingCalls` gives the view the calls behind `pendingInputs()`: two
-  calls with the same input stay two calls. The notifications run in `runCallback`: a view that
+  calls with the same input stay two calls, and `Call.order`, its rank among the calls of the
+  mutation, lets the view show them in the order they started. The notifications run in `runCallback`: a view that
   throws never fails a call.
 - **`MutationScope`.** `createMutation` resolves the closest scope once, from its injector. A call
   joins it in `calls.start()` and leaves it exactly when it leaves `activeCalls` (`finish()` before

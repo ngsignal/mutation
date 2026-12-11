@@ -216,13 +216,10 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       });
       throw err;
     }
-    // Out of the `try`: nothing after a successful write can turn it into an error. Read while the
-    // call is still pending: `finish()` takes it out.
-    const pending = calls.pendingCalls();
-    const olderPending = pending.slice(0, pending.indexOf(call));
+    // Out of the `try`: nothing after a successful write can turn it into an error.
     commit(call, { extra, wasSent: true }, (current) => succeeded(current, result), (context) => {
       // Before the callbacks, like the signals: a call they start settles after this one.
-      runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: true, output: result, olderPending }));
+      runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: true, output: result }));
       runCallback(() => options.onSuccess?.(result, call.input, context));
       runCallback(() => options.onSettled?.(result, undefined, call.input, context));
     });

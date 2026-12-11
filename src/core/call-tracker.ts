@@ -5,6 +5,8 @@ import type { ScopeMembership } from './mutation-scope.js';
 /** A `mutate()` admitted by the concurrency gate. */
 export interface Call<TInput> {
   readonly input: TInput;
+  /** Its rank among the calls of its mutation, in the order they started. */
+  readonly order: number;
   readonly abortSignal: AbortSignal;
   /**
    * Takes the settled call out of `pendingInputs()` and out of `abortAll()`'s reach, runs `commit`,
@@ -37,6 +39,7 @@ export function createCallTracker<TInput>(
 ) {
   const activeCalls = new Map<Call<TInput>, ActiveCall>();
   let latest: Call<TInput> | undefined;
+  let started = 0;
   let stopListeningToDestroy: (() => void) | undefined;
   const pendingInputs = signal<readonly TInput[]>([], signalOptions);
   const publishInputs = () => pendingInputs.set(Array.from(activeCalls.keys(), (call) => call.input));
@@ -79,6 +82,7 @@ export function createCallTracker<TInput>(
       const entry: ActiveCall = { controller, removeTask, leaveScope: scope?.joinCalls() ?? noop };
       const call: Call<TInput> = {
         input,
+        order: started++,
         abortSignal: controller.signal,
         finish(commit): void {
           if (activeCalls.delete(call)) {

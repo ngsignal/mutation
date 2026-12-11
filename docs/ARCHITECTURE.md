@@ -50,8 +50,8 @@ context-sensitive `loader`, so the value falls back to `unknown[]`.
   reports (`notifyMutationSent`, `notifyMutationLanded`, the second before a queue releases the
   next call): a queued call isn't in flight, so a `mutationQueue()` keyed by entity never contends.
   An object is one entity; creations contend for the end of the list; a call pending when the view
-  was created counts as in flight since ever. Calls show in start order, rebuilt from the older
-  calls each success saw pending (property-tested against random landing orders). A call is told
+  was created counts as in flight since ever. Calls show in start order, from the rank
+  each call of a mutation gets when it starts (property-tested against random landing orders). A call is told
   by itself, never by its input: the same object sent twice is two calls.
 - **The reload.** From an `effect()`, once none of the view's mutations has a call pending (one per
   burst, as TkDodo describes for TanStack) and the load in progress ended, since Angular ignores

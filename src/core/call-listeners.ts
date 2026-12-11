@@ -3,18 +3,16 @@ import type { Signal } from '@angular/core';
 /** A call of a mutation: the same object from the time it leaves to the time it settles, whatever its input. */
 export interface CallRef {
   readonly input: unknown;
+  /** Its rank among the calls of its mutation, in the order they started. */
+  readonly order: number;
 }
 
-/**
- * A call that settled: successful with its output and the calls that started before it and are
- * still pending, oldest first, or failed.
- */
+/** A call that settled: successful with its output, or failed. */
 export type SettledCall =
   | {
       readonly call: CallRef;
       readonly ok: true;
       readonly output: unknown;
-      readonly olderPending: readonly CallRef[];
     }
   | { readonly call: CallRef; readonly ok: false };
 
@@ -46,7 +44,7 @@ export function exposePendingCalls(id: object, read: () => readonly CallRef[]): 
  */
 export function pendingCallsOf(pendingInputs: Signal<readonly unknown[]>): readonly CallRef[] {
   const inputs = pendingInputs();
-  return pendingCallsById?.get(pendingInputs)?.() ?? inputs.map((input) => ({ input }));
+  return pendingCallsById?.get(pendingInputs)?.() ?? inputs.map((input, order) => ({ input, order }));
 }
 
 /**

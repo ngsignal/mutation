@@ -10,10 +10,11 @@ import {
   type Resource,
   type ResourceSnapshot,
   type Signal,
+  type WritableSignal,
 } from '@angular/core';
-import { onMutationCalls, pendingCallsOf, type CallRef } from './call-listeners.js';
+import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
-import { keyReader, type Change, type KeyOf } from './predicted-changes.js';
+import { keyReader, type Change, type KeyedChanges, type KeyOf } from './predicted-changes.js';
 import { trackContention } from './predicted-contention.js';
 import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, PredictedResource } from './predicted.types.js';
 
@@ -39,6 +40,19 @@ interface Source<T> extends Resource<T> {
   reload(): boolean;
   update(updater: (value: T) => T): void;
 }
+
+/** A view: its source, and the changes its mutations make to it. */
+interface View extends KeyedChanges {
+  readonly source: Source<unknown>;
+}
+
+/** What a view remembers of its calls: the successful ones waiting for a reload, and whether one is wanted. */
+interface Tracking {
+  readonly confirmed: WritableSignal<readonly ConfirmedCall[]>;
+  readonly reloadWanted: WritableSignal<boolean>;
+}
+
+type SuccessfulCall = Extract<SettledCall, { ok: true }>;
 
 /**
  * Shows the pending calls of mutations over `source`, kept private. A successful call writes
@@ -79,8 +93,8 @@ export function predictedResource(
   // An object is one entity: all its calls share one key.
   const wholeObject = {};
   const key: KeyOf = 'key' in options ? keyReader(options.key) : () => wholeObject;
-  const changes = options.mutations as readonly unknown[] as readonly Change[];
-  const confirmed = trackCalls(source, changes, key, injector);
+  const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key };
+  const confirmed = trackCalls(view, injector);
 
   const snapshot = computed((): ResourceSnapshot<unknown> => {
     const current = source.snapshot();
@@ -88,7 +102,7 @@ export function predictedResource(
       return current;
     }
     const shown = confirmed().filter((call) => showsOver(call, current.value));
-    const value = applyChanges(current.value, changes, shown, key);
+    const value = applyChanges(view, current.value, shown);
     return value === current.value ? current : { status: current.status, value };
   });
 
@@ -96,30 +110,14 @@ export function predictedResource(
 }
 
 /**
- * Writes each successful call into `source`, or records it and reloads `source`: once no call is
- * pending, and once its load ends, since Angular ignores `reload()` during a load. Returns the
+ * Writes each successful call into the source, or records it and asks for a reload. Returns the
  * recorded calls.
  */
-function trackCalls(source: Source<unknown>, changes: readonly Change[], key: KeyOf, injector: Injector): Signal<readonly ConfirmedCall[]> {
-  const confirmed = signal<readonly ConfirmedCall[]>([]);
-  const reloadWanted = signal(false);
-  const hasPendingCalls = () => changes.some((change) => change.pendingInputs().length > 0);
-  const contention = trackContention(changes, key, () => untracked(hasPendingCalls));
-  // Never read from a source in error: it is written when resolved, and marked once reloading.
-  const sourceValue = () => untracked(source.value);
-  // `set()` aborts a load in progress, and there is nothing to write into an error or no value.
-  const canWrite = () => {
-    const snapshot = untracked(source.snapshot);
-    return (snapshot.status === 'resolved' || snapshot.status === 'local') && snapshot.value !== undefined && snapshot.value !== null;
-  };
-
-  const write = (change: Change, call: { readonly input: unknown; readonly output: unknown }): boolean => {
-    const written = change.commit(sourceValue(), call, key);
-    if (written !== undefined) {
-      source.update(() => written);
-    }
-    return written !== undefined;
-  };
+function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCall[]> {
+  const { source, changes } = view;
+  const tracking: Tracking = { confirmed: signal<readonly ConfirmedCall[]>([]), reloadWanted: signal(false) };
+  const { confirmed, reloadWanted } = tracking;
+  const contention = trackContention(view, () => untracked(() => hasPendingCalls(changes)));
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
@@ -127,13 +125,12 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
       landed: (call) => contention.landed(call),
       aborted: () => reloadWanted.set(true),
       settled: (settled) => {
-        const { call } = settled;
         const isContended = contention.settle(change, settled);
-        if (settled.ok && !change.reload && !isContended && canWrite() && write(change, { input: call.input, output: settled.output })) {
+        if (settled.ok && !change.reload && !isContended && writeResponse(view, change, settled)) {
           return;
         }
         if (settled.ok) {
-          const entry: ConfirmedCall = { change, call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
+          const entry: ConfirmedCall = { change, call: settled.call, after: settled.olderPending, owesReload: true, sourceValue: undefined };
           confirmed.update((calls) => [...calls, entry]);
         }
         reloadWanted.set(true);
@@ -142,16 +139,48 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
   );
   injector.get(DestroyRef).onDestroy(() => stops.forEach((stop) => stop()));
 
+  reloadWhenQuiet(view, tracking, injector);
+  forgetOnceReloaded(source, confirmed, injector);
+  return confirmed.asReadonly();
+}
+
+function hasPendingCalls(changes: readonly Change[]): boolean {
+  return changes.some((change) => change.pendingInputs().length > 0);
+}
+
+/**
+ * Writes a successful call into the source, from its response. False when it can't: `set()` aborts
+ * a load in progress, there is nothing to write into an error or no value, and a response may reach
+ * nothing there.
+ */
+function writeResponse({ source, key }: View, change: Change, { call, output }: SuccessfulCall): boolean {
+  const snapshot = untracked(source.snapshot);
+  if ((snapshot.status !== 'resolved' && snapshot.status !== 'local') || snapshot.value === undefined || snapshot.value === null) {
+    return false;
+  }
+  const written = change.commit(snapshot.value, { input: call.input, output }, key);
+  if (written === undefined) {
+    return false;
+  }
+  source.update(() => written);
+  return true;
+}
+
+/**
+ * Reloads the source once a reload is wanted, no call is pending and its load ended, since Angular
+ * ignores `reload()` during a load: one reload per burst.
+ */
+function reloadWhenQuiet({ source, changes }: View, { confirmed, reloadWanted }: Tracking, injector: Injector): void {
   effect(
     () => {
-      if (!reloadWanted() || hasPendingCalls() || source.isLoading()) {
+      if (!reloadWanted() || hasPendingCalls(changes) || source.isLoading()) {
         return;
       }
       untracked(() => {
         reloadWanted.set(false);
         if (source.reload()) {
           // Each call now shows until the reload ends, when the source's value changes.
-          const value = sourceValue();
+          const value = source.value();
           confirmed.update((calls) => calls.map((call) => (call.owesReload ? { ...call, owesReload: false, sourceValue: value } : call)));
         } else {
           // Idle: no request, so nothing to reload or to wait for.
@@ -161,9 +190,13 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
     },
     { injector },
   );
+}
 
-  // The reload a call waited for ended: forget the call, whatever the load brought, an error or
-  // the very same value included. Until this runs, `showsOver()` hides it from a new value.
+/**
+ * Forgets the calls whose reload ended, whatever the load brought, an error or the very same value
+ * included. Until this runs, `showsOver()` hides them from a new value.
+ */
+function forgetOnceReloaded(source: Source<unknown>, confirmed: WritableSignal<readonly ConfirmedCall[]>, injector: Injector): void {
   effect(
     () => {
       if (!source.isLoading()) {
@@ -172,12 +205,10 @@ function trackCalls(source: Source<unknown>, changes: readonly Change[], key: Ke
     },
     { injector },
   );
-
-  return confirmed.asReadonly();
 }
 
 /** Each change applies its calls in the order they started, successful and pending alike. */
-function applyChanges(sourceValue: unknown, changes: readonly Change[], confirmed: readonly ConfirmedCall[], key: KeyOf): unknown {
+function applyChanges({ changes, key }: KeyedChanges, sourceValue: unknown, confirmed: readonly ConfirmedCall[]): unknown {
   let value = sourceValue;
   for (const change of changes) {
     for (const input of inCallOrder(pendingCallsOf(change.pendingInputs), confirmed.filter((call) => call.change === change))) {

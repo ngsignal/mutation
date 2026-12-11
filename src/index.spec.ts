@@ -10,7 +10,17 @@ vi.mock('./http/http-mutation.js', () => {
 });
 
 describe('main entry point', () => {
-  it('only exposes mutation(), mutationQueue(), wasNeverSent() and the mutation scope', () => {
-    expect(Object.keys(mainEntry)).toEqual(['mutation', 'mutationQueue', 'wasNeverSent', 'MutationScope', 'provideMutationScope']);
+  it('only exposes mutation(), mutationQueue(), wasNeverSent(), the mutation scope and the predicted resource', () => {
+    expect(Object.keys(mainEntry)).toEqual([
+      'mutation',
+      'mutationQueue',
+      'wasNeverSent',
+      'MutationScope',
+      'provideMutationScope',
+      'predictedResource',
+      'insert',
+      'update',
+      'remove',
+    ]);
   });
 });

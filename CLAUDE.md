@@ -11,7 +11,8 @@ point, and it is meant to inform the Angular RFC.
 
 ### Non-goals (do not implement without an explicit request)
 
-- No cache, query keys, automatic `resource()` invalidation, retry, or de-duplication.
+- No cache, query keys, retry, or de-duplication. No automatic `resource()` invalidation, except
+  `predictedResource()` writing or reloading the resource it shows.
 - No idempotency handling: that belongs to the caller's HTTP layer.
 - No runtime dependency. `@angular/core` is the only required peer. RxJS and `HttpClient`
   are allowed only in the secondary entry points (`@ngsignal/mutation/rxjs-interop`,
@@ -30,7 +31,7 @@ npm run test:rxjs6      # suite on RxJS 6 (CI job rxjs-compat), see agent_docs/t
 ## Layout
 
 ```
-src/index.ts                     # main entry `@ngsignal/mutation`: mutation(), mutationQueue(), wasNeverSent(), the mutation scope and their types only
+src/index.ts                     # main entry `@ngsignal/mutation`: mutation(), mutationQueue(), wasNeverSent(), the mutation scope, predictedResource() and its mutations, and their types only
 src/core/mutation.ts             # mutation() and createMutation(), the machinery its adapters share
 src/core/mutation-adapter.ts     # createMutation()'s adapter contract, not exported
 src/core/mutation.types.ts       # public types, shipped as .d.ts: changing them is an API change
@@ -40,6 +41,11 @@ src/core/call-tracker.ts         # mutation()'s calls in flight and latest call,
 src/core/mutation-state.ts       # mutation()'s state and its pure transitions, not exported
 src/core/abort-error.ts          # neverSentError(), abortedError(), not exported; wasNeverSent(), exported
 src/core/mutation-scope.ts       # MutationScope and provideMutationScope(), exported: pending calls per injector subtree
+src/core/predicted.ts           # predictedResource(): a view of a resource with the pending calls applied
+src/core/predicted-changes.ts   # insert(), update(), remove(): how a call shows and how its response is written, by key
+src/core/predicted-contention.ts # whether a settled call overlapped another one on the same entity
+src/core/predicted.types.ts     # their public types, shipped as .d.ts
+src/core/call-listeners.ts       # how createMutation() tells predictedResource() a call left or settled, not exported
 src/rxjs-interop/index.ts        # entry `@ngsignal/mutation/rxjs-interop`
 src/rxjs-interop/rx-mutation.ts  # rxMutation() and its public types
 src/http/index.ts                # entry `@ngsignal/mutation/http`
@@ -71,8 +77,8 @@ instead of copying the README.
    only builds an export (`httpMutation`'s `Object.assign` attaching `.text`/`.blob`/`.arrayBuffer`):
    `sideEffects: false` already drops the entry when it isn't imported. No `/* @__PURE__ */`: it
    only covers the outer call, not calls in its arguments, so bundlers would keep them anyway.
-4. **Peer range `@angular/core` ^21 || ^22**: no API newer than Angular 21 without
-   bumping the range and saying so.
+4. **Peer range `@angular/core` ^21.2 || ^22**: no API newer than Angular 21.2 without
+   bumping the range and saying so (21.2 for `resourceFromSnapshots()`, used by `predictedResource()`).
 5. **No new dependencies**, dev or runtime, unless explicitly asked (`rxjs` and
    `@angular/common` are already optional peers + devDependencies for the adapters).
 6. **Never log or attach `input` payloads** (they carry credentials/PII), and surface

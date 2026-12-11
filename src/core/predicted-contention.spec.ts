@@ -1,0 +1,194 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { provideZonelessChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type User } from '../testing/predicted';
+import { mutation } from './mutation';
+import { mutationQueue } from './mutation-queue';
+import { predictedResource } from './predicted';
+import { insert, remove, update } from './predicted-changes';
+
+beforeEach(() => {
+  TestBed.configureTestingModule({
+    providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+  });
+});
+
+describe('calls in flight at the same time', () => {
+  it('tells a call from an earlier one with the same input: an overlap on its entity still reloads', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const promote = controlledMutation<User>();
+    view(source, [update(rename.ref), update(promote.ref)]);
+    const draft = { id: 'a', name: 'Ada L.' };
+
+    // A call on another entity stays pending: the view isn't idle between the two renames.
+    void promote.ref.mutate({ id: 'b', name: 'Bob!' });
+    void rename.ref.mutate(draft);
+    await rename.succeed();
+    expect(write).toHaveBeenCalledOnce();
+
+    void promote.ref.mutate({ id: 'a', name: 'Ada P.' });
+    void rename.ref.mutate(draft);
+    await rename.succeed();
+    await promote.succeed();
+    await settled(promote.succeed());
+
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('writes nothing when calls overlap, since their responses may land out of order, and reloads once', async () => {
+    const { source, snapshot, reload, update: write } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref)]);
+    const older = { id: 'a', name: 'Ada L.' };
+    const newer = { id: 'a', name: 'Ada Lovelace' };
+
+    void rename.ref.mutate(older);
+    void rename.ref.mutate(newer);
+    // The newer call's response lands first, then the older one's.
+    await settled(rename.succeedLatest());
+    expect(users.value()).toEqual([newer]);
+    await settled(rename.succeed());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([newer]);
+    snapshot.set(resolved([older]));
+    expect(users.value()).toEqual([older]);
+  });
+
+  it('writes each response of a queue on one entity: a call leaves once the previous one landed', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>({ concurrency: 'queue' });
+    const users = view(source, [update(rename.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'first' });
+    void rename.ref.mutate({ id: 'a', name: 'second' });
+    await Promise.resolve();
+    await settled(rename.succeed());
+    expect(source.value()).toEqual([{ id: 'a', name: 'first' }]);
+    expect(users.value()).toEqual([{ id: 'a', name: 'second' }]);
+    await settled(rename.succeed());
+
+    expect(write).toHaveBeenCalledTimes(2);
+    expect(source.value()).toEqual([{ id: 'a', name: 'second' }]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('writes each response of mutations sharing a queue per entity, with no request', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const queue = mutationQueue();
+    const rename = controlledMutation<User>({ concurrency: { queue, key: (user) => user.id } });
+    const del = controlledMutation<string, void>({ concurrency: { queue, key: (id) => id } });
+    view(source, [update(rename.ref), remove(del.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void del.ref.mutate('a');
+    void rename.ref.mutate({ id: 'b', name: 'Robert' });
+    await Promise.resolve();
+    await settled(rename.succeedLatest());
+    await settled(rename.succeed());
+    await settled(del.succeed());
+
+    expect(source.value()).toEqual([{ id: 'b', name: 'Robert' }]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for a call already pending when the view was created: it missed when the call left', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>();
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    view(source, [update(rename.ref)]);
+    void rename.ref.mutate({ id: 'a', name: 'Ada Lovelace' });
+
+    await settled(rename.succeedLatest());
+    await settled(rename.succeed());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('writes the response of a call that a call aborted in flight overlapped, then reloads for the aborted one', async () => {
+    const { source, reload } = fakeSource(resolved([ada]));
+    const rename = controlledMutation<User>();
+    const other = controlledMutation<User>();
+    view(source, [update(rename.ref), update(other.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void other.ref.mutate({ id: 'a', name: 'Ada again' }).catch(() => undefined);
+    other.ref.reset();
+    await settled(rename.succeed());
+    // Its response lands later, and changes nothing.
+    await settled(other.succeed());
+
+    expect(source.value()).toEqual([{ id: 'a', name: 'Ada L.' }]);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reloads after a mutationFn that throws before returning: the call never left', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const rename = TestBed.runInInjectionContext(() =>
+      mutation({
+        mutationFn: (_user: User): Promise<User> => {
+          throw new Error('invalid');
+        },
+      }),
+    );
+    view(source, [update(rename)]);
+
+    await rename.mutate({ id: 'a', name: 'Ada L.' }).catch(() => undefined);
+    TestBed.tick();
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('writes each response when overlapping calls touch different entities, with no request', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const del = controlledMutation<string, void>();
+    view(source, [update(rename.ref), remove(del.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void rename.ref.mutate({ id: 'b', name: 'Robert' });
+    void del.ref.mutate('c');
+    await settled(rename.succeedLatest());
+    await settled(del.succeed());
+    await settled(rename.succeed());
+
+    expect(source.value()).toEqual([{ id: 'a', name: 'Ada L.' }, { id: 'b', name: 'Robert' }]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('writes nothing for overlapping creations: the server decides their order in the list', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const create = controlledMutation<User>();
+    const users = view(source, [insert(create.ref)]);
+
+    void create.ref.mutate(bob);
+    void create.ref.mutate({ id: 'c', name: 'Cy' });
+    await settled(create.succeed());
+    await settled(create.succeed());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([ada, bob, { id: 'c', name: 'Cy' }]);
+  });
+
+  it('writes nothing when calls overlap on an object resource, which is one entity, and reloads once', async () => {
+    const { source, reload, update: write } = fakeSource(resolved<User>(ada));
+    const rename = controlledMutation<Partial<User>>();
+    const rest = controlledMutation<Partial<User>>();
+    TestBed.runInInjectionContext(() => predictedResource(source, { mutations: [update(rename.ref), update(rest.ref)] }));
+
+    void rename.ref.mutate({ name: 'Ada L.' });
+    void rest.ref.mutate({ id: 'a2' });
+    await settled(rename.succeed());
+    await settled(rest.succeed());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+});

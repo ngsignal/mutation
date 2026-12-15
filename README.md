@@ -37,7 +37,7 @@ primitive: no cache, no retry, and [recipes](./docs/RECIPES.md) for the rest.
 npm install @ngsignal/mutation
 ```
 
-Requires Angular 21 or 22.
+Requires Angular 21.2 or later in the 21.x series, or Angular 22.
 
 ## Quick start
 

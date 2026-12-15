@@ -1,4 +1,4 @@
-import type { Observable, Subscription } from 'rxjs';
+import { Subscriber, type Observable } from 'rxjs';
 
 /**
  * `lastValueFrom()` that unsubscribes when `abortSignal` aborts. Written by hand because
@@ -11,29 +11,26 @@ export function toAbortablePromise<T>(source: Observable<T>, abortSignal: AbortS
       return;
     }
 
-    let settled = false;
-    let subscription: Subscription | undefined;
     let last: { value: T } | undefined;
 
     const settle = (applyOutcome: () => void) => {
-      if (settled) return;
-      settled = true;
       abortSignal.removeEventListener('abort', onAbort);
-      subscription?.unsubscribe();
       applyOutcome();
     };
 
-    const onAbort = () => settle(() => reject(abortSignal.reason));
-    abortSignal.addEventListener('abort', onAbort);
-
-    subscription = source.subscribe({
+    const subscriber = new Subscriber<T>({
       next: (value) => {
         last = { value };
       },
       error: (error: unknown) => settle(() => reject(error)),
       complete: () => settle(() => (last ? resolve(last.value) : reject(new Error(emptyMessage)))),
     });
-    // A synchronous source settles before `subscription` is assigned.
-    if (settled) subscription.unsubscribe();
+    // Close even synchronous producers before subscribe() returns.
+    const onAbort = () => {
+      settle(() => reject(abortSignal.reason));
+      subscriber.unsubscribe();
+    };
+    abortSignal.addEventListener('abort', onAbort);
+    source.subscribe(subscriber);
   });
 }

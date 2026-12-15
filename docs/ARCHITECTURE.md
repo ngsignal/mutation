@@ -48,7 +48,9 @@ context-sensitive `loader`, so the value falls back to `unknown[]`.
   so a response is written unless a call on the same key overlapped it: a conflict in the sense of
   transaction schedules. In flight runs from `mutationFn` to its settling: `createMutation()` tells
   the view when a call leaves and when its response lands, the landing before a queue releases the
-  next call. A queued call isn't in flight, so a `mutationQueue()` keyed by entity never contends.
+  next call. A queued call isn't in flight. Once no pending call can overlap a settled
+  request, the view drops its timing data. If a previous prediction still awaits a reload
+  on the same key, later writes join it so the older prediction cannot mask a new response.
   An object is one entity; creations contend for the end of the list; a call pending when the view
   was created counts as in flight since ever. Calls show in start order, from the rank each call
   of a mutation gets when it starts (property-tested against random landing orders). A call is

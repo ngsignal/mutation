@@ -25,7 +25,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
     ...(change.appends ? [listEnd] : []),
   ];
   let clock = 0;
-  // Since the view was last idle. The calls already pending when it was created count as in flight
+  // The calls already pending when it was created count as in flight
   // since ever: it missed their start.
   let flights: Flight[] = changes.flatMap((change) =>
     pendingCalls(change).map((call) => ({ call, change, keys: touched(change, [call.input]), sentAt: -1 })),
@@ -34,15 +34,20 @@ export function trackContention({ changes, key }: KeyedChanges) {
   const replace = (flight: Flight, next: Flight) => {
     flights = flights.map((other) => (other === flight ? next : other));
   };
-  // A call aborted in flight never settles: it only leaves `pendingInputs()`.
-  const forgetAborted = () => {
-    flights = flights.filter((other) => other.landedAt !== undefined || pendingCalls(other.change).includes(other.call));
-  };
+  const pendingSet = () => new Set(changes.flatMap(pendingCalls));
   const contends = (own: LandedFlight) =>
     flights.some((other) => other !== own && overlaps(own, other) && other.keys.some((otherKey) => own.keys.includes(otherKey)));
-  const isIdle = () => changes.every((change) => pendingCalls(change).length === 0);
+  // A settled flight matters only while another call that could overlap it is pending.
+  const prune = (pending: ReadonlySet<CallRef>) => {
+    let earliest = Infinity;
+    for (const flight of flights) {
+      if (pending.has(flight.call)) earliest = Math.min(earliest, flight.sentAt);
+    }
+    flights = flights.filter(({ call, landedAt }) => pending.has(call) || (landedAt !== undefined && landedAt > earliest));
+  };
 
   return {
+    aborted: () => prune(pendingSet()),
     sent(change: Change, call: CallRef): void {
       // In place of the flight "since ever" of a call that waited its turn when the view was created.
       flights = [...flights.filter((other) => other.call !== call), { call, change, keys: touched(change, [call.input]), sentAt: ++clock }];
@@ -58,7 +63,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
      * Records a settled call, and returns whether it contended. One that never landed, its
      * `mutationFn` having thrown at once, counts as contended: it can't be placed in time.
      */
-    settle(change: Change, settled: SettledCall): boolean {
+    settle(change: Change, settled: SettledCall, awaiting: readonly Pick<Flight, 'change' | 'call'>[]): boolean {
       const landed = flights.find((other): other is LandedFlight => other.call === settled.call && other.landedAt !== undefined);
       let own: LandedFlight | undefined;
       if (landed) {
@@ -66,11 +71,14 @@ export function trackContention({ changes, key }: KeyedChanges) {
         own = { ...landed, keys: touched(change, settled.ok ? [settled.call.input, settled.output] : [settled.call.input]) };
         replace(landed, own);
       }
-      forgetAborted();
-      const isContended = own === undefined || contends(own);
-      if (isIdle()) {
-        flights = [];
-      }
+      const pending = pendingSet();
+      // An aborted request may have left pendingInputs before its abort notification.
+      flights = flights.filter((other) => other.landedAt !== undefined || pending.has(other.call));
+      const conflicts = (flight: Flight) => awaiting.some((previous) =>
+        touched(previous.change, [previous.call.input]).some((itemKey) => flight.keys.includes(itemKey)),
+      );
+      const isContended = own === undefined || contends(own) || conflicts(own);
+      prune(pending);
       return isContended;
     },
   };

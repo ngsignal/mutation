@@ -397,7 +397,11 @@ describe("committing the server's response (the default)", () => {
       predictedResource(source, { key: (user) => (user.id as string).trim(), mutations: [update(rename)] }),
     );
 
+    const other = fakeSource(resolved([ada]));
+    view(other.source, [update(rename)]);
     await expect(rename.mutate({ id: 'a', name: 'Ada L.' })).resolves.toEqual({ name: 'Ada L.' });
+    TestBed.tick();
+    expect(other.reload).toHaveBeenCalledOnce();
 
     expect(onSuccess).toHaveBeenCalledOnce();
     expect(handleError).toHaveBeenCalledWith(expect.any(TypeError));

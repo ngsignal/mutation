@@ -1,5 +1,3 @@
-import { provideHttpClient } from '@angular/common/http';
-import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type User } from '../testing/predicted';
@@ -10,11 +8,30 @@ import { insert, remove, update } from './predicted-changes';
 
 beforeEach(() => {
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+    providers: [provideZonelessChangeDetection()],
   });
 });
 
 describe('calls in flight at the same time', () => {
+  it('keeps a later rename visible when an older overlap still awaits reload', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const users = view(source, [update(rename.ref)]);
+    void rename.ref.mutate(bob);
+    void rename.ref.mutate(ada);
+    void rename.ref.mutate({ ...ada, name: 'second' });
+    await rename.succeedLatest();
+    await rename.succeedLatest();
+
+    const latest = { ...ada, name: 'third' };
+    void rename.ref.mutate(latest);
+    await rename.succeedLatest();
+    expect(users.value()).toEqual([latest, bob]);
+    await settled(rename.succeed());
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([latest, bob]);
+  });
+
   it('tells a call from an earlier one with the same input: an overlap on its entity still reloads', async () => {
     const { source, reload, update: write } = fakeSource(resolved([ada, bob]));
     const rename = controlledMutation<User>();

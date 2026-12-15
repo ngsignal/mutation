@@ -88,8 +88,16 @@ function notify(id: object, tell: (listener: CallListener) => void): void {
   const listeners = listenersById?.get(id);
   if (listeners) {
     // A copy: a listener registered by another one waits for the next call.
+    const errors: unknown[] = [];
     for (const listener of Array.from(listeners)) {
-      tell(listener);
+      try {
+        tell(listener);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+    // Report through the mutation's ErrorHandler after every view has heard the event.
+    if (errors.length > 1) throw new AggregateError(errors, 'Multiple mutation listeners failed');
+    if (errors.length === 1) throw errors[0];
   }
 }

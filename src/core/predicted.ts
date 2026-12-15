@@ -121,9 +121,14 @@ function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCa
     onMutationCalls(change.pendingInputs, {
       sent: (call) => contention.sent(change, call),
       landed: (call) => contention.landed(call),
-      aborted: () => reloadWanted.set(true),
+      aborted: () => {
+        contention.aborted();
+        reloadWanted.set(true);
+      },
       settled: (settled) => {
-        const isContended = contention.settle(change, settled);
+        // An older prediction still awaiting reload would mask a direct write to the same entity.
+        const awaiting = untracked(confirmed).filter((entry) => entry.owesReload);
+        const isContended = contention.settle(change, settled, awaiting);
         if (settled.ok && !change.reload && !isContended && writeResponse(view, change, settled)) {
           return;
         }

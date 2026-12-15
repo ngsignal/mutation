@@ -100,6 +100,18 @@ describe('call listeners', () => {
     expect(kept.settled).toHaveBeenCalledOnce();
   });
 
+  it('reports all listener failures after notifying the remaining views', () => {
+    const id = {};
+    const failed = () => { throw new Error('invalid key'); };
+    onMutationCalls(id, { ...listener(), settled: failed });
+    onMutationCalls(id, { ...listener(), settled: failed });
+    const last = listener();
+    onMutationCalls(id, last);
+
+    expect(() => notifyMutationSettled(id, CALL)).toThrow(AggregateError);
+    expect(last.settled).toHaveBeenCalledOnce();
+  });
+
   it('ignores an id nobody listens to, and the listeners of other ids', () => {
     const other = listener();
     onMutationCalls({}, other);

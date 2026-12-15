@@ -37,7 +37,7 @@ primitive: no cache, no retry, and [recipes](./docs/RECIPES.md) for the rest.
 npm install @ngsignal/mutation
 ```
 
-Requires Angular 21 or 22.
+Requires Angular 21.2 or later in the 21.x series, or Angular 22.
 
 ## Quick start
 
@@ -119,6 +119,8 @@ readonly uploadAvatar = httpMutation<File, User>({
 
 - **Per-row pending state**: `pendingInputs()` lists the inputs of every call in flight, so one
   mutation can drive a whole list.
+- **Predicted resource** (experimental): `predictedResource(this.source, { key: 'id', mutations: [update(rename), remove(del)] })`
+  shows the pending calls over a resource, then writes the server's response into it.
 - **Safe rollbacks**: `reset()` or destroy aborts the calls in flight, and `wasNeverSent(error)`
   tells whether a write may have reached the server.
 - **Leave-page guard**: `provideMutationScope()` in a route's providers, and

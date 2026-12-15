@@ -24,50 +24,57 @@ Every successful call reloads, superseded or not, so the last reload follows the
 
 ### Optimistic updates
 
-The simplest optimistic view is a `computed` that hides the users being deleted, read from
-`pendingInputs()`, and removes each one from the resource once its delete succeeds:
+`predictedResource()` shows the calls of mutations over a resource: a delete
+hides its row, a rename shows at once, and the server's response is written into the resource.
 
 ```ts
-readonly deleteUser = mutation<User, void>({
-  mutationFn: (user, abortSignal) => this.api.deleteUser(user.id, abortSignal),
-  onSuccess: (_output, user) => this.usersResource.update((users) => users.filter((u) => u.id !== user.id)),
-});
+readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
+readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
 
-readonly visibleUsers = computed(() => {
-  const deleting = new Set(this.deleteUser.pendingInputs().map((user) => user.id));
-  return this.usersResource.value().filter((user) => !deleting.has(user.id));
+private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
+
+readonly users = predictedResource(this.source, {
+  key: 'id',
+  mutations: [update(this.renameUser), remove(this.deleteUser)],
 });
 ```
 
-Nothing to roll back: a failed delete leaves the pending list and the user shows again, in place.
-The user never flashes back on success, because a call leaves the pending list in the same task
-as its success callback. For a create, render the pending inputs as extra rows. React's
-`useOptimistic` follows the same idea.
-
-Update the resource in `onSuccess` rather than `reload()` it: the row would show again until the
-reload ends.
-
-For an update, fold the pending inputs over the resource. They are in call order, so the latest
-rename wins:
-
-```ts
-const rename = (users: User[], { id, name }: User) => users.map((u) => (u.id === id ? { ...u, name } : u));
-
-readonly renameUser = mutation<User, User>({
-  mutationFn: (user, abortSignal) => this.api.renameUser(user, abortSignal),
-  onSuccess: (renamed) => this.usersResource.update((users) => rename(users, renamed)),
-  concurrency: 'queue',
-});
-
-readonly visibleUsers = computed(() =>
-  this.renameUser.pendingInputs().reduce(rename, this.usersResource.value()),
-);
+```html
+@for (user of users.value(); track user.id) { … }
 ```
 
-Queue the renames: in parallel, one landing last would write an older name in `onSuccess`.
+Nothing to roll back: a failed call leaves the view, the row shows again in place, and the
+resource reloads, since the write may have been applied. React's `useOptimistic` follows the same
+idea.
 
-With one call in flight at most (`'drop'`, a disabled button), `input()` is enough. It outlives
-the call, so check `status()`:
+Two calls on the same user in flight at once may land out of order, so the view reloads rather
+than write their responses. To write every response, queue the mutations per user: a call leaves
+once the previous one on that user answered.
+
+```ts
+readonly writes = mutationQueue();
+readonly renameUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
+readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
+```
+
+When the response isn't the entity, e.g. `204 No Content`, reload instead:
+`update(this.renameUser, { reload: true })`. A reload also picks up what the server changed besides.
+
+A write that should wait for the server, e.g. a creation that needs the id the server gives, stays
+out of the view: leave it out of `mutations` and reload the view once it succeeds.
+
+```ts
+readonly createUser = mutation((name: string, abortSignal) => this.api.createUser(name, abortSignal), {
+  onSuccess: () => this.users.reload(),
+});
+```
+
+When the input of a mutation isn't the entity, its key or its changed fields, give the mutation
+that shape and convert for your API in its function: the view reads the input as is.
+
+Under the hood, the view folds each mutation's `pendingInputs()` over the resource. For a single
+call in flight (`'drop'`, a disabled button), `input()` is enough without a view. It outlives the
+call, so check `status()`:
 
 ```ts
 readonly title = computed(() => {
@@ -76,9 +83,9 @@ readonly title = computed(() => {
 });
 ```
 
-When other code reads the resource itself, update it right away and roll back on failure. Roll
-back only a write that can't have been applied: one that was never sent, or one the server
-refused. A call aborted in flight may have reached the server.
+When other code reads the resource itself rather than a view, update it right away and roll back
+on failure, only for a write that can't have been applied: never sent, or refused by the server.
+A call aborted in flight may have reached the server.
 
 ```ts
 removeUser(user: User): void {

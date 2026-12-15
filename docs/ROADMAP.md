@@ -21,7 +21,8 @@ It is a direction, not a schedule: priorities can change with feedback.
 ## Out of scope
 
 `mutation()` stays a low-level primitive. A cache, query keys, automatic `resource()`
-invalidation, retries and de-duplication are left to userland: see the
+invalidation (beyond the resource an `predictedResource()` view writes or reloads), retries and de-duplication are
+left to userland: see the
 [recipes](./RECIPES.md), or reach for a full data-sync library such as TanStack Query
 (compared in [ARCHITECTURE.md](./ARCHITECTURE.md)).
 

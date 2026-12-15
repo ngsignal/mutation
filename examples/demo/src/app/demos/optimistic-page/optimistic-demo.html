@@ -2,7 +2,7 @@
   <p class="hint" role="status">Loading users…</p>
 }
 <ul>
-  @for (user of visibleUsers(); track user.id) {
+  @for (user of users.value(); track user.id) {
     <li>
       <input
         #name

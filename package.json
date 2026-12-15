@@ -53,8 +53,8 @@
     "node": ">=20"
   },
   "peerDependencies": {
-    "@angular/core": "^21.0.0 || ^22.0.0",
-    "@angular/common": "^21.0.0 || ^22.0.0",
+    "@angular/core": "^21.2.0 || ^22.0.0",
+    "@angular/common": "^21.2.0 || ^22.0.0",
     "rxjs": "^6.5.3 || ^7.4.0"
   },
   "peerDependenciesMeta": {

@@ -1,8 +1,8 @@
 <p class="pitch">
-  Showing a write before the server answers, without copying state: the pending calls are folded
-  over the <code>resource()</code> in a <code>computed()</code>. A row is hidden while its delete
-  is in <code>pendingInputs()</code>, a rename shows at once, and <code>onSuccess</code> writes the
-  result into the resource.
+  Showing a write before the server answers, without copying state: <code>predictedResource()</code>
+  wraps a private <code>resource()</code> and applies the pending calls. A row is hidden while its delete
+  is pending, a rename shows at once, and the server's answer is written into the resource, with no
+  reload. The template reads the view only, declared after the mutations it reacts to.
   <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/optimistic-page/optimistic-demo.ts">Source</a>
 </p>
 
@@ -13,9 +13,12 @@
   <app-code-block [source]="code.ts" />
   <aside class="note">
     <p>
-      Nothing to roll back: a failed call leaves <code>pendingInputs()</code>, so the row shows
-      again in place, with its old name. Renames are queued (<code>concurrency: 'queue'</code>)
-      and folded in call order, so the latest wins on screen as on the server.
+      Nothing to roll back: a failed call leaves the view, so the row shows again in place, with
+      its old name, and the list reloads. A successful call writes the server's answer into the
+      resource in the same task, so the old name never flashes back. Renames and deletes share a
+      queue per user (<code>mutationQueue()</code> keyed by id): a call leaves once the previous
+      one on that user answered, so the answers land in the order the server applied them, each
+      is written with no reload, and the latest wins on screen as on the server.
     </p>
     <p>
       More patterns, such as a rollback that skips the writes that may have been applied, in the

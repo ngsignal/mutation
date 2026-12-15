@@ -178,10 +178,10 @@ Pitfalls:
 flight, then only the latest version:
 
 ```ts
-readonly save = httpMutation<Doc, Doc>({
-  request: (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc }),
-  concurrency: 'queue-latest',
-});
+readonly save = httpMutation<Doc, Doc>(
+  (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc }),
+  { concurrency: 'queue-latest' },
+);
 ```
 
 - Send the whole document: a replaced call is never sent, so a delta would be lost.

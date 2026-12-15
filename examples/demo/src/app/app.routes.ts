@@ -7,6 +7,8 @@ import { FormSubmitPage } from './demos/form-submit-page/form-submit-page';
 import { GettingStartedPage } from './demos/getting-started-page/getting-started-page';
 import { HttpMutationPage } from './demos/http-mutation-page/http-mutation-page';
 import { HttpResponsesPage } from './demos/http-responses-page/http-responses-page';
+import { leavingPageRoute } from './demos/leaving-page/leave-guard';
+import { LeavingPage } from './demos/leaving-page/leaving-page';
 import { ListsPage } from './demos/lists-page/lists-page';
 import { NotFoundPage } from './demos/not-found-page/not-found-page';
 import { OptimisticPage } from './demos/optimistic-page/optimistic-page';
@@ -99,6 +101,16 @@ export const routes: Routes = [
         "Autosaving an Angular document with mutation() and concurrency: 'queue-latest': saves stay in order, overtaken versions skipped, optional debounce.",
     },
     ...leaveGuard,
+  },
+  {
+    path: 'leaving-a-page',
+    component: LeavingPage,
+    title: 'Leaving a page',
+    data: {
+      description:
+        "Angular writes still pending: provideMutationScope() for a route's canDeactivate guard, or for a component's own writes.",
+    },
+    ...leavingPageRoute,
   },
   {
     path: 'rename-then-delete',

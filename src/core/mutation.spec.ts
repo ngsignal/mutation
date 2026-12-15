@@ -34,6 +34,18 @@ beforeEach(() => {
 });
 
 describe('lifecycle', () => {
+  it('rejects when mutationFn resets its own mutation before returning', async () => {
+    const m = createMutation<void, string>({
+      mutationFn: () => {
+        m.reset();
+        return Promise.resolve('late');
+      },
+    });
+
+    await expect(m.mutate()).rejects.toMatchObject({ name: 'AbortError' });
+    expect(m.isIdle()).toBe(true);
+  });
+
   it('goes through pending then success with the returned value', async () => {
     const deferred = createDeferred<string>();
     const m = createMutation<void, string>({ mutationFn: () => deferred.promise });

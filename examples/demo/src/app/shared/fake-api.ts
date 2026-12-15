@@ -180,6 +180,30 @@ export function createFakeTodoServer() {
   };
 }
 
+/** One invoice note. A save takes 1.5 s; when `failNextCall` is set, the next save fails, once. */
+export function createFakeInvoiceServer() {
+  const requests = createRequestLog();
+  const failNextCall = signal(false);
+  const note = signal('');
+
+  return {
+    requests: requests.entries,
+    failNextCall,
+    note: note.asReadonly(),
+
+    save: (content: string, abortSignal: AbortSignal): Promise<void> =>
+      requests.track(`PUT /invoices/1 "${content}"`, abortSignal, async () => {
+        const unavailable = failNextCall();
+        failNextCall.set(false);
+        await delay(undefined, 1500, abortSignal);
+        if (unavailable) {
+          throw new ApiError('unavailable', 'Service unavailable, try again');
+        }
+        note.set(content);
+      }),
+  };
+}
+
 export interface Draft {
   docId: 'A' | 'B';
   content: string;

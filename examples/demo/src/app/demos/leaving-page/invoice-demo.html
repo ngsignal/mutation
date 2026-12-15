@@ -1,0 +1,53 @@
+<div class="actions">
+  <label class="field">
+    Invoice note
+    <!-- #region code -->
+    <input #note type="text" (input)="save.mutate(note.value)" />
+    <!-- #endregion -->
+  </label>
+  <button type="button" routerLink="/">Leave</button>
+  <span
+    class="save-status"
+    role="status"
+    [attr.data-status]="save.isPending() ? 'pending' : save.status()"
+  >
+    @if (save.isPending()) {
+      <span class="spinner" aria-hidden="true"></span>
+      Saving…
+    } @else if (save.isSuccess()) {
+      <span aria-hidden="true">✓</span>
+      Saved
+    } @else if (save.isError()) {
+      <span aria-hidden="true">✕</span>
+      Not saved
+    }
+  </span>
+</div>
+<label>
+  <input
+    #failNext
+    type="checkbox"
+    [checked]="server.failNextCall()"
+    (change)="server.failNextCall.set(failNext.checked)"
+  />
+  Fail the next save (the fake server answers 'unavailable' once)
+</label>
+<p class="hint">
+  Type, then click Leave while “Saving…” shows. A save waits 500 ms for a pause in typing, then
+  takes 1.5 s (artificial delays). Then make a save fail and click Leave once “Not saved” shows:
+  nothing is pending, the guard still asks.
+</p>
+
+<section class="state">
+  <dl>
+    <!-- #region code -->
+    <dt>scope.isPending()</dt>
+    <dd>{{ scope.isPending() }}</dd>
+    <dt>scope.hasError()</dt>
+    <dd>{{ scope.hasError() }}</dd>
+    <!-- #endregion -->
+    <dt>server</dt>
+    <dd>"{{ server.note() }}"</dd>
+  </dl>
+  <app-activity-log heading="Server" [entries]="server.requests()" />
+</section>

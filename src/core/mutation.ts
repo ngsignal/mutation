@@ -253,7 +253,9 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
 function rejectOnAbort<T>(task: Promise<T>, abortSignal: AbortSignal, abortReason: () => unknown): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(abortReason());
-    abortSignal.addEventListener('abort', onAbort, { once: true });
+    // A synchronous mutationFn can reset its own mutation before returning the task.
+    if (abortSignal.aborted) onAbort();
+    else abortSignal.addEventListener('abort', onAbort, { once: true });
     void task.then(resolve, reject).finally(() => abortSignal.removeEventListener('abort', onAbort));
   });
 }

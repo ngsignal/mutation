@@ -32,12 +32,15 @@ describe('toAbortablePromise', () => {
   it('keeps the abort outcome when a synchronous source aborts, then completes, while subscribing', async () => {
     const controller = new AbortController();
     const reason = new Error('aborted on subscribe');
+    let closedOnAbort = false;
     const source = new Observable<string>((subscriber) => {
       controller.abort(reason);
+      closedOnAbort = subscriber.closed;
       subscriber.next('late');
       subscriber.complete();
     });
 
     await expect(toAbortablePromise(source, controller.signal, 'empty')).rejects.toBe(reason);
+    expect(closedOnAbort).toBe(true);
   });
 });

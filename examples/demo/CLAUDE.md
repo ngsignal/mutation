@@ -54,6 +54,8 @@ status. Its title, meta description, canonical URL and Open Graph tags come from
 6. **Deterministic demos**: local mocks, errors triggered by a button, artificial delays labeled.
 7. If README and implementation disagree: report it, don't pick an interpretation.
    The demo is never the source of truth for library behavior.
+8. **Commits and PR titles are `docs(demo): …`**, never `feat` or `fix`: those describe the
+   published library (see the root `CONTRIBUTING.md`).
 
 ## Navigation
 

@@ -40,6 +40,7 @@ const NAV_GROUPS: readonly { heading: string; isApi?: true; links: readonly NavL
       { path: '/form-submit', label: 'Form submit' },
       { path: '/lists', label: 'Lists and bulk actions' },
       { path: '/autosave', label: 'Autosave' },
+      { path: '/leaving-a-page', label: 'Leaving a page' },
       { path: '/rename-then-delete', label: 'Rename, then delete' },
       { path: '/save-per-document', label: 'Save per document' },
       { path: '/refresh', label: 'Refresh a resource()' },

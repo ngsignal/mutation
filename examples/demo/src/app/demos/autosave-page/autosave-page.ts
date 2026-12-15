@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CodeBlock } from '../../shared/code-block';
 import { Restartable } from '../../shared/restartable';
 import { AutosaveDemo } from './autosave-demo';
@@ -10,7 +11,7 @@ import guard from './leave-guard.ts' with { loader: 'text' };
 
 @Component({
   selector: 'app-autosave-page',
-  imports: [Restartable, AutosaveDemo, CodeBlock],
+  imports: [Restartable, AutosaveDemo, CodeBlock, RouterLink],
   templateUrl: './autosave-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

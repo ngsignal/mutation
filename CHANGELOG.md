@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - **Breaking:** the `@angular/core` and `@angular/common` peers need Angular 21.2 or later (was
   21.0), for `resourceFromSnapshots()`.

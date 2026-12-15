@@ -99,8 +99,11 @@ class Counter {
     };
   }
 
-  whenZero(): Promise<void> {
-    return untracked(this.isPositive) ? new Promise((resolve) => this.zeroWaiters.push(resolve)) : Promise.resolve();
+  async whenZero(): Promise<void> {
+    // The last call leaves before its callbacks run. A callback can start another write.
+    while (untracked(this.isPositive)) {
+      await new Promise<void>((resolve) => this.zeroWaiters.push(resolve));
+    }
   }
 
   private add(delta: number): void {

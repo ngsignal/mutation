@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: a pending `whenSettled()` also waits for writes started synchronously by mutation callbacks.
 - **Breaking:** the `@angular/core` and `@angular/common` peers need Angular 21.2 or later (was
   21.0), for `resourceFromSnapshots()`.
 - Feature (experimental): `predictedResource(source, { key: 'id', mutations })` returns a

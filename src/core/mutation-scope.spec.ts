@@ -498,6 +498,24 @@ describe('MutationScope.whenSettled()', () => {
     expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
   });
 
+  it('waits for the write started synchronously by a success callback', async () => {
+    const injector = createScopeInjector();
+    const followUp = createDeferred<string>();
+    const second = createMutationIn<void, string>(injector, { mutationFn: () => followUp.promise });
+    const first = createMutationIn<void, string>(injector, {
+      mutationFn: () => Promise.resolve('saved'),
+      onSuccess: () => { void second.mutate(); },
+    });
+
+    const call = first.mutate();
+    const settled = injector.get(MutationScope).whenSettled();
+    await call;
+    expect(await outcomeAfterATask(settled)).toBe('pending');
+
+    followUp.resolve('done');
+    expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
+  });
+
   it('resolves when reset() aborts the pending calls', async () => {
     const injector = createScopeInjector();
     const m = createMutationIn<void, string>(injector, { mutationFn: () => new Promise(() => undefined) });

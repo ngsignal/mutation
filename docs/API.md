@@ -275,7 +275,7 @@ Declare the mutations first and annotate the input of their function: the types 
 
 | Option      | Type                                                                  |
 | ----------- | --------------------------------------------------------------------- |
-| `key`       | for a list: a field holding a string or a number, e.g. `'id'`; a tuple of fields, e.g. `['userId', 'teamId']`; or a function `(entity: Partial<TEntity>) => TKey` returning such a key, compared by value |
+| `key`       | a field holding a string or a number, e.g. `'id'`; a tuple of fields, e.g. `['userId', 'teamId']`; or a function `(entity: Partial<TEntity>) => TKey` returning such a key, compared by value |
 | `mutations` | `insert()`, `update()`, `remove()` for a list; `update()` for an object, applied in this order |
 | `injector?` | `Injector`: creates the view outside an injection context             |
 
@@ -291,9 +291,13 @@ pass `{ reload: true }`.
 
 A row identified by several fields takes a tuple of fields: `key: ['userId', 'teamId']`, and
 `remove()` accepts `['a', 'red']`. An input missing one of the fields, e.g. a partial `update()`,
-reaches no row. A function covers the other cases, e.g. `key: (row) => row.slug ?? row.id`; it
-may return `undefined` for no key. An object key doesn't compile: a new one each call would never
+reaches no row, nor does a `null` one. A function covers the other cases, e.g.
+`key: (row) => row.slug ?? row.id`; it may return `undefined` for no key. An object key doesn't compile: a new one each call would never
 be found.
+
+An object takes a key too, so a call on user 1 is neither shown nor written once the resource holds
+user 2. For an object without an id, e.g. the current user's settings, pass a constant:
+`key: () => 'settings'`.
 
 List the inserts first, so an update or a remove reaches an entity still being created, and
 generate its id in the input (`crypto.randomUUID()`). With an id the server generates, the
@@ -307,8 +311,8 @@ an entity that no longer fits the filter still listed, until the next reload.
 
 - **Success.** The response is written in the same task as the call leaves the pending ones: the
   old value never shows in between. It reloads instead when another call on the same entity was in
-  flight at the same time, since their responses may land out of order (for an object, any call;
-  for `insert()`, any other creation, since the server orders the list). A call waiting in a queue
+  flight at the same time, since their responses may land out of order (for `insert()`, any other
+  creation, since the server orders the list). A call waiting in a queue
   isn't in flight: put the mutations on a `mutationQueue()` keyed by entity to write every response.
   Meanwhile, calls show in the order they started. It also reloads when the response reaches
   nothing in the source: an `update()` response without its key or for an entity not in the list,
@@ -318,6 +322,9 @@ an entity that no longer fits the filter still listed, until the next reload.
   source reloads (the table above: **Maybe**).
 - **Source loading.** It isn't written, since that would abort the load: it reloads after, as with
   `reload: true`. The call shows until that reload ends.
+- **Params changed.** A creation made before the source loads with new params, e.g. another team,
+  isn't shown in the new list nor written into it: the source reloads once it settles. Params that
+  change again before that load ends go unseen.
 - **Source in error or without a value.** Shown as is. An idle source has nothing to reload: its
   successful calls are dropped.
 - **One reload per burst**, once none of the view's mutations has a call pending and the load in

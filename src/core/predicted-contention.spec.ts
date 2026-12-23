@@ -179,6 +179,20 @@ describe('calls in flight at the same time', () => {
     expect(reload).not.toHaveBeenCalled();
   });
 
+  it.each([[null], [true], ['deleted']])('writes overlapping removes of different entities both answered %s, with no request', async (answer) => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const del = controlledMutation<string, unknown>();
+    view(source, [remove(del.ref)]);
+
+    void del.ref.mutate('a');
+    void del.ref.mutate('b');
+    await settled(del.succeedWith(answer));
+    await settled(del.succeedWith(answer));
+
+    expect(source.value()).toEqual([]);
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('writes nothing for overlapping creations: the server decides their order in the list', async () => {
     const { source, reload, update: write } = fakeSource(resolved([ada]));
     const create = controlledMutation<User>();
@@ -198,10 +212,10 @@ describe('calls in flight at the same time', () => {
     const { source, reload, update: write } = fakeSource(resolved<User>(ada));
     const rename = controlledMutation<Partial<User>>();
     const rest = controlledMutation<Partial<User>>();
-    TestBed.runInInjectionContext(() => predictedResource(source, { mutations: [update(rename.ref), update(rest.ref)] }));
+    TestBed.runInInjectionContext(() => predictedResource(source, { key: 'id', mutations: [update(rename.ref), update(rest.ref)] }));
 
-    void rename.ref.mutate({ name: 'Ada L.' });
-    void rest.ref.mutate({ id: 'a2' });
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void rest.ref.mutate({ id: 'a', name: 'Ada Lovelace' });
     await settled(rename.succeed());
     await settled(rest.succeed());
 

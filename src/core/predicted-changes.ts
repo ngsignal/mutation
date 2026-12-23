@@ -47,9 +47,13 @@ function defineChange(
 
 /**
  * A key as compared: a tuple by value, through its JSON. Strings go through JSON too, so the string
- * `'["a"]'` never equals the tuple `['a']`; numbers stay as they are, never equal to a string.
+ * `'["a"]'` never equals the tuple `['a']`; numbers stay as they are, never equal to a string. `null`
+ * is no key, like `undefined`.
  */
 function comparableKey(key: unknown): unknown {
+  if (key === null) {
+    return undefined;
+  }
   return Array.isArray(key) || typeof key === 'string' ? JSON.stringify(key) : key;
 }
 
@@ -69,12 +73,12 @@ function rawKeyReader(option: PredictedKeyOption<unknown>): KeyOf {
   }
   return (entity) => {
     const parts = (option as readonly string[]).map((name) => field(entity, name));
-    return parts.includes(undefined) ? undefined : parts;
+    return parts.some((part) => part === undefined || part === null) ? undefined : parts;
   };
 }
 
 /** An entity is an object; anything else, a tuple included, is a key, or a response with nothing to write. */
-function isEntity(value: unknown): value is object {
+export function isEntity(value: unknown): value is object {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
@@ -131,8 +135,8 @@ export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMu
 }
 
 /**
- * Merges each pending input, the key and the changed fields, into the entity of that key, or into
- * the resource's object. Once a call succeeds, its response is merged the same way.
+ * Merges each pending input, the key and the changed fields, into the entity of that key, in the
+ * list or as the resource's object. Once a call succeeds, its response is merged the same way.
  * @experimental Built on Angular's experimental `resourceFromSnapshots()`: may change in a minor release.
  */
 export function update<TChanges, TOutput>(
@@ -142,7 +146,7 @@ export function update<TChanges, TOutput>(
 export function update<TChanges>(mutation: PendingInputsOf<TChanges>, options: { reload: true }): PredictedMutation<readonly TChanges[] | TChanges>;
 export function update(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
   const merge = (value: unknown, changes: unknown, key: KeyOf) =>
-    Array.isArray(value) ? mergeByKey(value, changes, key) : { ...(value as object), ...(changes as object) };
+    Array.isArray(value) ? mergeByKey(value, changes, key) : mergeByKey([value], changes, key)[0];
   return defineChange(mutation, options, {
     apply: merge,
     commit: (value, { output }, key) => {

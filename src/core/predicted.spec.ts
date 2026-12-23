@@ -335,10 +335,10 @@ describe('predictedResource()', () => {
     const { source } = fakeSource<User | null>(resolved(null));
     const rename = controlledMutation<Partial<User>>();
     const profile = TestBed.runInInjectionContext(() =>
-      predictedResource(source as unknown as FakeSource<User | undefined>, { mutations: [update(rename.ref)] }),
+      predictedResource(source as unknown as FakeSource<User | undefined>, { key: 'id', mutations: [update(rename.ref)] }),
     );
 
-    void rename.ref.mutate({ name: 'nobody' });
+    void rename.ref.mutate({ id: 'a', name: 'nobody' });
 
     expect(profile.value()).toBeNull();
   });
@@ -442,12 +442,12 @@ describe("committing the server's response (the default)", () => {
     const { source: profileSource, update: writeProfile } = fakeSource<User | null>(resolved(null));
     const renameProfile = controlledMutation<Partial<User>>();
     TestBed.runInInjectionContext(() =>
-      predictedResource(profileSource as unknown as FakeSource<User | undefined>, { mutations: [update(renameProfile.ref)] }),
+      predictedResource(profileSource as unknown as FakeSource<User | undefined>, { key: 'id', mutations: [update(renameProfile.ref)] }),
     );
 
     void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
     await settled(rename.succeed());
-    void renameProfile.ref.mutate({ name: 'Ada L.' });
+    void renameProfile.ref.mutate({ id: 'a', name: 'Ada L.' });
     await settled(renameProfile.succeed());
 
     expect(write).not.toHaveBeenCalled();
@@ -574,6 +574,100 @@ describe('with real resources', () => {
     expect(users.status()).toBe('resolved');
     expect(users.value()).toEqual([{ id: 'a', name: 'Ada L.' }, bob]);
     http.verify();
+  });
+
+  describe('once the params changed', () => {
+    const byTeam: Record<string, User[]> = { red: [ada], blue: [bob] };
+    const cleo: User = { id: 'c', name: 'Cleo' };
+
+    /** A view of the users of a team, its first load ended, and the loads it made. */
+    async function teamView(options?: { reload: true }) {
+      const team = signal('red');
+      const create = controlledMutation<User>();
+      const loader = vi.fn(async ({ params }: { params: string }) => byTeam[params]);
+      const users = TestBed.runInInjectionContext(() => {
+        const change = options ? insert(create.ref, options) : insert(create.ref);
+        return predictedResource(resource({ params: () => team(), loader, defaultValue: [] }), { key: 'id', mutations: [change] });
+      });
+      await flush();
+      return { team, create, loader, users };
+    }
+
+    it('neither shows nor writes a call on the previous object, and reloads', async () => {
+      const id = signal('a');
+      const rename = controlledMutation<User>();
+      const loader = vi.fn(async ({ params }: { params: string }) => (params === 'a' ? ada : bob));
+      const user = TestBed.runInInjectionContext(() =>
+        predictedResource(resource({ params: () => id(), loader }), { key: 'id', mutations: [update(rename.ref)] }),
+      );
+      await flush();
+
+      void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+      expect(user.value()).toEqual({ id: 'a', name: 'Ada L.' });
+      id.set('b');
+      await flush();
+      expect(user.value()).toEqual(bob);
+
+      await settled(rename.succeed());
+      expect(user.value()).toEqual(bob);
+      await flush();
+      expect(user.snapshot()).toEqual(resolved(bob));
+      expect(loader).toHaveBeenCalledTimes(3);
+    });
+
+    it('neither shows nor writes a creation of the previous list, and reloads', async () => {
+      const { team, create, loader, users } = await teamView();
+
+      void create.ref.mutate(cleo);
+      expect(users.value()).toEqual([ada, cleo]);
+      team.set('blue');
+      expect(users.value()).toEqual([]);
+      await flush();
+      expect(users.value()).toEqual([bob]);
+
+      await settled(create.succeed());
+      expect(users.value()).toEqual([bob]);
+      await flush();
+      expect(users.snapshot()).toEqual(resolved([bob]));
+      expect(loader).toHaveBeenCalledTimes(3);
+    });
+
+    it('tells a creation made just before the change from one made just after, in the same task', async () => {
+      const { team, create, users } = await teamView();
+
+      void create.ref.mutate(cleo);
+      team.set('blue');
+      void create.ref.mutate({ id: 'd', name: 'Dan' });
+      await flush();
+
+      expect(users.value()).toEqual([bob, { id: 'd', name: 'Dan' }]);
+    });
+
+    it('stops showing a creation still waiting for its reload', async () => {
+      const { team, create, users } = await teamView({ reload: true });
+
+      void create.ref.mutate(cleo);
+      void create.ref.mutate({ id: 'd', name: 'Dan' });
+      await settled(create.succeed());
+      expect(users.value()).toEqual([ada, cleo, { id: 'd', name: 'Dan' }]);
+      team.set('blue');
+      await flush();
+
+      expect(users.value()).toEqual([bob]);
+    });
+
+    it('still shows and writes a creation made during the first load', async () => {
+      const create = controlledMutation<User>();
+      const users = TestBed.runInInjectionContext(() =>
+        predictedResource(resource({ loader: async () => [ada] }), { key: 'id', mutations: [insert(create.ref)] }),
+      );
+      void create.ref.mutate(cleo);
+      await flush();
+      expect(users.value()).toEqual([ada, cleo]);
+
+      await settled(create.succeed());
+      expect(users.snapshot()).toEqual({ status: 'local', value: [ada, cleo] });
+    });
   });
 
   it('writes nothing when calls of two mutations overlap, since the server may have applied them in another order', async () => {
@@ -907,7 +1001,7 @@ describe('types', () => {
         ],
       });
       expectTypeOf(users).toEqualTypeOf<PredictedResource<User[]>>();
-      expectTypeOf(predictedResource(profile, { mutations: [update(patch)] })).toEqualTypeOf<PredictedResource<User | undefined>>();
+      expectTypeOf(predictedResource(profile, { key: 'id', mutations: [update(patch)] })).toEqualTypeOf<PredictedResource<User | undefined>>();
 
       // A tuple key, and a remove by it.
       const leave = controlledMutation<readonly [string, string], void>().ref;
@@ -945,9 +1039,11 @@ describe('types', () => {
       // @ts-expect-error a key of another type
       predictedResource(source, { key: (user) => user.id, mutations: [remove(wrongKey)] });
       // @ts-expect-error insert only fits a list
-      predictedResource(profile, { mutations: [insert(create)] });
+      predictedResource(profile, { key: 'id', mutations: [insert(create)] });
       // @ts-expect-error remove only fits a list
-      predictedResource(profile, { mutations: [remove(byId)] });
+      predictedResource(profile, { key: 'id', mutations: [remove(byId)] });
+      // @ts-expect-error an object needs a key too: a call may be on another one
+      predictedResource(profile, { mutations: [update(patch)] });
       // @ts-expect-error the source must be reloadable and writable
       predictedResource(resourceFromSnapshots(() => resolved([ada])), { key: (user) => user.id, mutations: [] });
     });

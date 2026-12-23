@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: destroying the injection context while a call is in flight brings the state back to idle, like
+  `reset()`. `status()` used to stay `'pending'` with `isPending()` false.
+
 ## 0.13.0
 
 - **Breaking:** the `@angular/core` and `@angular/common` peers need Angular 21.2 or later (was

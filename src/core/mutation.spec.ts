@@ -637,8 +637,34 @@ describe('injector option', () => {
     await expect(call).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
     await nextTask();
 
-    expect(m.status()).toBe('pending');
+    expect(m.status()).toBe('idle');
     expect(m.value()).toBeUndefined();
+  });
+
+  it('goes back to idle, like reset(), when the injector is destroyed with a call in flight', async () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const retry = createDeferred<string>();
+    const mutationFn = vi.fn(() => retry.promise).mockResolvedValueOnce('first');
+    const m = mutation<string, string>(mutationFn, { injector });
+    await m.mutate('a');
+    void m.mutate('b');
+    expect(m.snapshot()).toMatchObject({ status: 'pending', value: 'first' });
+
+    injector.destroy();
+
+    expect(m.snapshot()).toEqual({ status: 'idle', value: undefined, error: undefined });
+    expect(m.input()).toBeUndefined();
+    expect(m.isPending()).toBe(false);
+  });
+
+  it('keeps the last outcome when the injector is destroyed with nothing in flight', async () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const m = mutation<string, string>((input) => Promise.resolve(input), { injector });
+    await m.mutate('a');
+
+    injector.destroy();
+
+    expect(m.value()).toBe('a');
   });
 
   it('does not call the callbacks of a call in flight when the injector is destroyed', async () => {

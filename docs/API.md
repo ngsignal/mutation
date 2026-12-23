@@ -68,7 +68,8 @@ argument.
 shows in the error signal.
 
 `reset()` brings the state back to idle and aborts every call in flight (see
-[Cancellations](#cancellations)).
+[Cancellations](#cancellations)). So does destroying the injection context, if a call is in flight:
+a mutation at rest keeps its last outcome.
 
 Every call in flight registers with Angular's `PendingTasks`, so the app isn't stable, and SSR
 doesn't render, until it settles. A reset or destroy releases it at once.

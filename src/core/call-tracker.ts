@@ -28,12 +28,13 @@ const noop = () => undefined;
 
 /**
  * A newer call, `reset()` or destroy makes a call no longer the latest; only `reset()` and destroy
- * abort it, or `Call.abort()`. Destroy is only listened to while calls are in flight: an idle mutation leaves nothing
- * behind in a long-lived injector.
+ * abort it, or `Call.abort()`. `onDestroy` runs only if calls are in flight: an idle mutation leaves
+ * nothing behind in a long-lived injector. It must call `abortAll()`.
  */
 export function createCallTracker<TInput>(
   pendingTasks: PendingTasks,
   destroyRef: DestroyRef,
+  onDestroy: () => void,
   signalOptions?: { debugName: string },
   scope?: Pick<ScopeMembership, 'joinCalls'>,
 ) {
@@ -50,7 +51,7 @@ export function createCallTracker<TInput>(
       stopListeningToDestroy?.();
       stopListeningToDestroy = undefined;
     } else {
-      stopListeningToDestroy ??= destroyRef.onDestroy(abortAll);
+      stopListeningToDestroy ??= destroyRef.onDestroy(onDestroy);
     }
   }
 

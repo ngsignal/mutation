@@ -18,7 +18,10 @@ export abstract class MutationScope {
   abstract readonly isPending: Signal<boolean>;
   /** True while a mutation under this scope, or a nested one, has `isError()` true. */
   abstract readonly hasError: Signal<boolean>;
-  /** Resolves once `isPending()` is false, at once if it already is. */
+  /**
+   * Resolves once `isPending()` is false and still is in the next task, so a write chained with
+   * `await` is waited for too. At once if nothing is pending.
+   */
   abstract whenSettled(): Promise<void>;
 }
 
@@ -100,9 +103,11 @@ class Counter {
   }
 
   async whenZero(): Promise<void> {
-    // The last call leaves before its callbacks run. A callback can start another write.
+    // The last call leaves before its callbacks and the code awaiting it run: both can start another
+    // write. The code awaiting it runs in microtasks, over by the next task.
     while (untracked(this.isPositive)) {
       await new Promise<void>((resolve) => this.zeroWaiters.push(resolve));
+      await new Promise<void>((resolve) => setTimeout(resolve));
     }
   }
 

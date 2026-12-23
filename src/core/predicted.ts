@@ -4,6 +4,7 @@ import {
   effect,
   inject,
   Injector,
+  linkedSignal,
   resourceFromSnapshots,
   signal,
   untracked,
@@ -14,7 +15,7 @@ import {
 } from '@angular/core';
 import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
 import { assertInjectionContextUnlessInjector } from './mutation.js';
-import { keyReader, type Change, type KeyedChanges, type KeyOf } from './predicted-changes.js';
+import { keyReader, type Change, type KeyedChanges } from './predicted-changes.js';
 import { trackContention } from './predicted-contention.js';
 import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, PredictedResource } from './predicted.types.js';
 
@@ -49,6 +50,9 @@ interface Tracking {
   readonly confirmed: WritableSignal<readonly ConfirmedCall[]>;
   readonly reloadWanted: WritableSignal<boolean>;
 }
+
+/** The creations made before the source's params last changed: their entity may not belong to its new list. */
+type OutdatedCalls = Pick<WeakSet<CallRef>, 'has'>;
 
 type SuccessfulCall = Extract<SettledCall, { ok: true }>;
 
@@ -88,11 +92,8 @@ export function predictedResource(
 ): PredictedResource<unknown> {
   assertInjectionContextUnlessInjector(options, predictedResource);
   const injector = options.injector ?? inject(Injector);
-  // An object is one entity: all its calls share one key.
-  const wholeObject = {};
-  const key: KeyOf = 'key' in options ? keyReader(options.key) : () => wholeObject;
-  const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key };
-  const confirmed = trackCalls(view, injector);
+  const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key: keyReader(options.key) };
+  const { confirmed, outdated } = trackCalls(view, injector);
 
   const snapshot = computed((): ResourceSnapshot<unknown> => {
     const current = source.snapshot();
@@ -100,26 +101,31 @@ export function predictedResource(
       return current;
     }
     const shown = confirmed().filter((call) => showsOver(call, current.value));
-    const value = applyChanges(view, current.value, shown);
+    const value = applyChanges(view, current.value, shown, outdated());
     return value === current.value ? current : { status: current.status, value };
   });
 
   return Object.assign(resourceFromSnapshots(snapshot), { reload: () => source.reload() });
 }
 
-/**
- * Writes each successful call into the source, or records it and asks for a reload. Returns the
- * recorded calls.
- */
-function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCall[]> {
+/** Writes each successful call into the source, or records it and asks for a reload. */
+function trackCalls(
+  view: View,
+  injector: Injector,
+): { readonly confirmed: Signal<readonly ConfirmedCall[]>; readonly outdated: Signal<OutdatedCalls> } {
   const { source, changes } = view;
   const tracking: Tracking = { confirmed: signal<readonly ConfirmedCall[]>([]), reloadWanted: signal(false) };
   const { confirmed, reloadWanted } = tracking;
   const contention = trackContention(view);
+  const outdated = trackOutdatedCalls(view, confirmed, injector);
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
-      sent: (call) => contention.sent(change, call),
+      sent: (call) => {
+        contention.sent(change, call);
+        // Seen now: the params may change before the next effect.
+        untracked(outdated);
+      },
       landed: (call) => contention.landed(call),
       aborted: () => {
         contention.aborted();
@@ -129,10 +135,11 @@ function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCa
         // An older prediction still awaiting reload would mask a direct write to the same entity.
         const awaiting = untracked(confirmed).filter((entry) => entry.owesReload);
         const isContended = contention.settle(change, settled, awaiting);
-        if (settled.ok && !change.reload && !isContended && writeResponse(view, change, settled)) {
+        const isOutdated = untracked(outdated).has(settled.call);
+        if (settled.ok && !change.reload && !isContended && !isOutdated && writeResponse(view, change, settled)) {
           return;
         }
-        if (settled.ok) {
+        if (settled.ok && !isOutdated) {
           confirmed.update((calls) => [...calls, { change, call: settled.call, owesReload: true }]);
         }
         reloadWanted.set(true);
@@ -143,7 +150,36 @@ function trackCalls(view: View, injector: Injector): Signal<readonly ConfirmedCa
 
   reloadWhenQuiet(view, tracking, injector);
   forgetOnceReloaded(source, confirmed, injector);
-  return confirmed.asReadonly();
+  return { confirmed, outdated };
+}
+
+/**
+ * The creations known when a load with new params starts: `'loading'`, while a reload is `'reloading'`.
+ * An update or a remove needs none of this: its key finds its entity, or nothing. Params that change
+ * again during that load go unseen: the status stays `'loading'`.
+ */
+function trackOutdatedCalls({ source, changes }: View, confirmed: Signal<readonly ConfirmedCall[]>, injector: Injector): Signal<OutdatedCalls> {
+  const creations = changes.filter((change) => change.appends);
+  const outdated = linkedSignal<LoadState, OutdatedCalls>({
+    source: () => ({
+      isLoading: source.status() === 'loading',
+      calls: [
+        ...creations.flatMap((change) => pendingCallsOf(change.pendingInputs)),
+        ...confirmed().filter((entry) => entry.change.appends).map((entry) => entry.call),
+      ],
+    }),
+    computation: ({ isLoading }, previous) =>
+      previous && !(isLoading && !previous.source.isLoading) ? previous.value : new WeakSet(previous?.source.calls),
+  });
+  // Read at each change, even while nothing reads the view.
+  effect(() => void outdated(), { injector });
+  return outdated.asReadonly();
+}
+
+/** What the view last knew of its source and its creations. */
+interface LoadState {
+  readonly isLoading: boolean;
+  readonly calls: readonly CallRef[];
 }
 
 function hasPendingCalls(changes: readonly Change[]): boolean {
@@ -210,11 +246,12 @@ function forgetOnceReloaded(source: Source<unknown>, confirmed: WritableSignal<r
 }
 
 /** Each change applies its calls in the order they started, successful and pending alike: a response can land before an older call's. */
-function applyChanges({ changes, key }: KeyedChanges, sourceValue: unknown, confirmed: readonly ConfirmedCall[]): unknown {
+function applyChanges({ changes, key }: KeyedChanges, sourceValue: unknown, confirmed: readonly ConfirmedCall[], outdated: OutdatedCalls): unknown {
   let value = sourceValue;
   for (const change of changes) {
     const successes = confirmed.filter((success) => success.change === change).map((success) => success.call);
-    for (const call of [...pendingCallsOf(change.pendingInputs), ...successes].sort((first, second) => first.order - second.order)) {
+    const calls = [...pendingCallsOf(change.pendingInputs), ...successes].filter((call) => !outdated.has(call));
+    for (const call of calls.sort((first, second) => first.order - second.order)) {
       value = change.apply(value, call.input, key);
     }
   }

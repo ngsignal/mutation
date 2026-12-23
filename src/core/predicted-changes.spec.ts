@@ -108,10 +108,10 @@ describe('update()', () => {
   it('merges the input into the object of an object resource', async () => {
     const { source } = fakeSource(resolved<User>(ada));
     const rename = controlledMutation<Partial<User>>();
-    const profile = TestBed.runInInjectionContext(() => predictedResource(source, { mutations: [update(rename.ref)] }));
+    const profile = TestBed.runInInjectionContext(() => predictedResource(source, { key: 'id', mutations: [update(rename.ref)] }));
 
-    void rename.ref.mutate({ name: 'Ada L.' });
-    void rename.ref.mutate({ name: 'Ada Lovelace' });
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void rename.ref.mutate({ id: 'a', name: 'Ada Lovelace' });
     expect(profile.value()).toEqual({ id: 'a', name: 'Ada Lovelace' });
 
     await rename.fail();
@@ -119,6 +119,31 @@ describe('update()', () => {
     expect(profile.value()).toEqual(ada);
   });
 
+  it('leaves the object as is when the input is for another one, or has no key', () => {
+    const { source } = fakeSource(resolved<User>(ada));
+    const rename = controlledMutation<Partial<User>>();
+    const profile = TestBed.runInInjectionContext(() => predictedResource(source, { key: 'id', mutations: [update(rename.ref)] }));
+
+    void rename.ref.mutate({ id: 'b', name: 'Robert' });
+    void rename.ref.mutate({ name: 'Nobody' });
+
+    expect(profile.value()).toBe(ada);
+  });
+
+  it('merges every input into an object without an id, given a constant key', async () => {
+    const { source, reload } = fakeSource(resolved({ theme: 'light', locale: 'fr' }));
+    const save = controlledMutation<{ theme?: string; locale?: string }>();
+    const settings = TestBed.runInInjectionContext(() =>
+      predictedResource(source, { key: () => 'settings', mutations: [update(save.ref)] }),
+    );
+
+    void save.ref.mutate({ theme: 'dark' });
+    expect(settings.value()).toEqual({ theme: 'dark', locale: 'fr' });
+    await settled(save.succeed());
+
+    expect(source.value()).toEqual({ theme: 'dark', locale: 'fr' });
+    expect(reload).not.toHaveBeenCalled();
+  });
 });
 
 describe('remove()', () => {
@@ -185,11 +210,11 @@ describe("writing the server's response", () => {
     view(source, [update(rename.ref)]);
     const { source: profileSource } = fakeSource(resolved<User>(ada));
     const renameProfile = controlledMutation<Partial<User>>();
-    TestBed.runInInjectionContext(() => predictedResource(profileSource, { mutations: [update(renameProfile.ref)] }));
+    TestBed.runInInjectionContext(() => predictedResource(profileSource, { key: 'id', mutations: [update(renameProfile.ref)] }));
 
     void rename.ref.mutate({ id: 'b', name: 'Robert' });
     await rename.succeed({ id: 'b', name: 'Robert (server)' });
-    void renameProfile.ref.mutate({ name: 'Ada L.' });
+    void renameProfile.ref.mutate({ id: 'a', name: 'Ada L.' });
     await renameProfile.succeed();
 
     expect(source.value()).toEqual([ada, { id: 'b', name: 'Robert (server)' }]);
@@ -231,10 +256,10 @@ describe("writing the server's response", () => {
       rename: mutation((_changes: Partial<User>) => Promise.resolve(null as unknown as Partial<User>)),
     }));
     const users = view(source, [insert(create)]);
-    TestBed.runInInjectionContext(() => predictedResource(profileSource, { mutations: [update(rename)] }));
+    TestBed.runInInjectionContext(() => predictedResource(profileSource, { key: 'id', mutations: [update(rename)] }));
 
     await create.mutate(bob);
-    await rename.mutate({ name: 'Ada L.' });
+    await rename.mutate({ id: 'a', name: 'Ada L.' });
     TestBed.tick();
 
     expect(create.isSuccess()).toBe(true);
@@ -313,6 +338,22 @@ describe('composite keys', () => {
     TestBed.tick();
 
     expect(rows.value()).toEqual([adaRed, adaBlue]);
+  });
+
+  it.each([
+    ['a field', 'id' as const],
+    ['one of the fields', ['id', 'name'] as const],
+  ])('reads no key from a null value of %s: it reaches no row', (_case, key) => {
+    const drafts = [{ id: null, name: 'draft' }, { id: null, name: 'draft' }];
+    const { source } = fakeSource<{ id: string | null; name: string }[]>(resolved(drafts));
+    const publish = controlledMutation<{ id: string | null; name: string; isPublished?: boolean }>();
+    const rows = TestBed.runInInjectionContext(() =>
+      predictedResource(source as FakeSource<{ id: string | null; name: string; isPublished?: boolean }[]>, { key, mutations: [update(publish.ref)] }),
+    );
+
+    void publish.ref.mutate({ id: null, name: 'draft', isPublished: true });
+
+    expect(rows.value()).toBe(drafts);
   });
 
   it('reads a key from a function too: the same row as from its fields', () => {

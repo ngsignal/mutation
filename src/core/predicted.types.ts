@@ -74,4 +74,11 @@ export interface PredictedListOptions<TValue extends readonly unknown[], TKeyOpt
 }
 
 /** Options of `predictedResource()` for a resource holding one object: only `update()` fits it. */
-export type PredictedObjectOptions<TValue> = PredictedOptionsBase<TValue, never>;
+export interface PredictedObjectOptions<TValue> extends PredictedOptionsBase<TValue, never> {
+  /**
+   * Like a list's: a call on another object, e.g. saved just before the params changed, is neither
+   * shown nor written. For an object without an id, e.g. the settings of the current user, a constant:
+   * `() => 'settings'`.
+   */
+  key: PredictedKeyOption<TValue>;
+}

@@ -59,6 +59,11 @@ export function controlledMutation<TInput, TOutput = TInput>(
       deferred.resolve(output ?? (input as unknown as TOutput));
       return nextTask();
     },
+    /** Like `succeed()`, with an answer given as is, `null` included. */
+    succeedWith: (output: TOutput) => {
+      pending.shift()!.deferred.resolve(output);
+      return nextTask();
+    },
     /** Settles the latest call still waiting, as a response that lands before older ones. */
     succeedLatest: () => {
       const { deferred, input } = pending.pop()!;

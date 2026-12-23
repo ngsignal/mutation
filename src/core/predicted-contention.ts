@@ -1,6 +1,6 @@
 import { untracked } from '@angular/core';
 import { pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
-import { keyOfInput, type Change, type KeyedChanges } from './predicted-changes.js';
+import { isEntity, keyOfInput, type Change, type KeyedChanges } from './predicted-changes.js';
 
 /** When a call the view saw was in flight: from the time it left to the time its response landed. */
 interface Flight {
@@ -67,8 +67,10 @@ export function trackContention({ changes, key }: KeyedChanges) {
       const landed = flights.find((other): other is LandedFlight => other.call === settled.call && other.landedAt !== undefined);
       let own: LandedFlight | undefined;
       if (landed) {
-        // Its output may touch one more entity, e.g. a creation's key given by the server.
-        own = { ...landed, keys: touched(change, settled.ok ? [settled.call.input, settled.output] : [settled.call.input]) };
+        // Its output may touch one more entity, e.g. a creation's key given by the server. An output
+        // that is no entity is no key either: two deletes answered alike don't share a row.
+        const { input } = settled.call;
+        own = { ...landed, keys: touched(change, settled.ok && isEntity(settled.output) ? [input, settled.output] : [input]) };
         replace(landed, own);
       }
       const pending = pendingSet();

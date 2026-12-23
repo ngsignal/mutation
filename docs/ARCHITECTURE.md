@@ -51,7 +51,10 @@ context-sensitive `loader`, so the value falls back to `unknown[]`.
   next call. A queued call isn't in flight. Once no pending call can overlap a settled
   request, the view drops its timing data. If a previous prediction still awaits a reload
   on the same key, later writes join it so the older prediction cannot mask a new response.
-  An object is one entity; creations contend for the end of the list; a call pending when the view
+  An object is an entity like a row: without its key, a call made before the params changed would be
+  written into the next object. Creations have no such check, so the view leaves out the ones it knew
+  when the source turned `'loading'`, which a reload (`'reloading'`) never does. Creations contend
+  for the end of the list; a call pending when the view
   was created counts as in flight since ever. Calls show in start order, from the rank each call
   of a mutation gets when it starts (property-tested against random landing orders). A call is
   told by itself, never by its input: the same object sent twice is two calls.

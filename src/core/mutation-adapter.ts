@@ -18,6 +18,11 @@ interface AdapterCall<TExtra> {
 export type NoExtraContext = Record<never, never>;
 export const noExtraContext = (): NoExtraContext => ({});
 
+/** Names the signals of a mutation after its `debugName`, e.g. `save.status`: nothing without one. */
+export function signalNamer(debugName: string | undefined) {
+  return (member: string) => (debugName === undefined ? undefined : { debugName: `${debugName}.${member}` });
+}
+
 export type MutationAdapterOptions<TInput, TOutput, TError, TExtra extends object> = Omit<
   MutationOptions<TInput, TOutput, TError, MutationCallbackContext & TExtra>,
   'mutationFn'

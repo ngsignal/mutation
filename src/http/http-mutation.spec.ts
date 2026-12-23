@@ -9,6 +9,7 @@ import {
 } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection, runInInjectionContext, signal, type Signal } from '@angular/core';
+import { SIGNAL } from '@angular/core/primitives/signals';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
@@ -1001,4 +1002,19 @@ describe('under a MutationScope', () => {
     await retry;
     expect([scope.isPending(), scope.hasError()]).toEqual([false, false]);
   });
+});
+
+it('names its signals after debugName, like the state ones', () => {
+  const debugNameOf = (member: object) => (member as { [SIGNAL]: { debugName?: string } })[SIGNAL].debugName;
+  const save = TestBed.runInInjectionContext(() =>
+    httpMutation<User, User>((user) => ({ method: 'PUT', url: '/api/users', body: user }), { debugName: 'save' }),
+  );
+
+  expect([save.status, save.statusCode, save.headers, save.uploadProgress, save.downloadProgress].map(debugNameOf)).toEqual([
+    'save.status',
+    'save.statusCode',
+    'save.headers',
+    'save.uploadProgress',
+    'save.downloadProgress',
+  ]);
 });

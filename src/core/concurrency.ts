@@ -50,11 +50,14 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
   };
 }
 
+/** The longest delay `setTimeout()` takes, about 24.8 days: it runs at once past it. */
+const MAX_TIMER_DELAY = 2 ** 31 - 1;
+
 /** `'queue-latest'` and `{ mode: 'queue-latest', debounce }`: a queue of its own with a single waiting slot. */
 function createQueueLatestGate<TInput>(debounce = 0): ConcurrencyGate<TInput> {
-  // A NaN or negative delay would silently mean no debounce: fail where the mutation is created.
-  if (!(Number.isFinite(debounce) && debounce >= 0)) {
-    throw new RangeError(`debounce must be a finite number of milliseconds >= 0, got ${debounce}`);
+  // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
+  if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
+    throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
   return singleWaitingSlot(createQueueGate(createWriteQueue(), noKey), debounce);
 }

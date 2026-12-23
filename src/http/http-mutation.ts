@@ -32,7 +32,7 @@ function makeHttpMutationFn(responseType: ResponseType) {
     const { request, parse, ...mutationOptions } = options;
     const injector = options.injector ?? inject(Injector);
     const http = injector.get(HttpClient);
-    const responseState = createHttpResponseState();
+    const responseState = createHttpResponseState(options.debugName);
 
     const mutationRef = createMutation<TInput, TOutput, TError, HttpCallContext>(
       { ...mutationOptions, injector },

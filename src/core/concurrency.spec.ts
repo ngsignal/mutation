@@ -778,7 +778,7 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     expect(started).toEqual([]);
   });
 
-  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY])('throws a RangeError on creation for a debounce of %s', (debounce) => {
+  it.each([-1, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])('throws a RangeError on creation for a debounce of %s', (debounce) => {
     expect(() =>
       createMutation<string, string>({
         concurrency: { mode: 'queue-latest', debounce },

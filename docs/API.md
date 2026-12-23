@@ -15,8 +15,8 @@
 `mutation<TInput, TOutput, TError = unknown>(mutationFn, options?)` or `mutation<TInput, TOutput, TError = unknown>(options)`
 
 The mutation function comes first, the way `computed()` and `httpResource()` take theirs, and
-the other options second; or all of them in one object, with `mutationFn`. Both are the same
-mutation. Annotate the input and the types follow:
+the other options second. Annotate the input and the types follow. One object with `mutationFn`
+gives the same mutation:
 
 ```ts
 readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
@@ -99,8 +99,7 @@ Side effects (cache updates, navigation, toasts) can live where the mutation is 
 addition to awaiting `mutate()` at the call site:
 
 ```ts
-readonly createTodo = mutation<string, Todo>({
-  mutationFn: (title, abortSignal) => this.api.createTodo(title, abortSignal),
+readonly createTodo = mutation((title: string, abortSignal) => this.api.createTodo(title, abortSignal), {
   onSuccess: (todo) => this.todos.update((list) => [...list, todo]),
   onError: (err) => this.toast.show(String(err)),
 });
@@ -191,7 +190,7 @@ pass it on anyway, so the request itself stops.
 
 `wasNeverSent(error)` is true for the first four rows. It is false for any error the mutation
 function rejects with, even another mutation's `'Dropped'`: that call ran. HTTP status codes are
-yours to check. See [Optimistic updates](./RECIPES.md#optimistic-updates) for a rollback that
+yours to check. See [Rolling back by hand](./RECIPES.md#rolling-back-by-hand) for a rollback that
 skips the writes that may have been applied.
 
 > [!WARNING]
@@ -213,40 +212,21 @@ component's. Every mutation created under it reports its calls and errors to it:
 | --------------- | --------- | --------------------------------------------------------------------- |
 | `beforeUnload?` | `boolean` | asks the browser to confirm closing or reloading the tab while pending (default `false`) |
 
-```ts
-{
-  path: 'invoices/:id',
-  component: InvoiceEditor,
-  providers: [provideMutationScope({ beforeUnload: true })],
-  canDeactivate: [() => {
-    const scope = inject(MutationScope);
-    return !(scope.isPending() || scope.hasError()) || confirm('Your changes are not saved yet. Leave anyway?');
-  }],
-}
-```
+The guard is yours: the library only tells whether writes are pending or failed. See
+[Leaving a page while writes are pending](./RECIPES.md#leaving-a-page-while-writes-are-pending).
 
 - **Pending** means what each mutation's `isPending()` means: in flight, queued or waiting for its
-  `debounce`, superseded calls included. A call leaves the scope when it leaves `isPending()`,
-  before its callbacks run: an `onSuccess` that navigates away isn't stopped by its own call.
+  `debounce`, superseded calls included. A call leaves the scope before its callbacks run: an
+  `onSuccess` that navigates away isn't stopped by its own call.
 - **In error** means a mutation's `isError()`: its latest call failed, until its next call starts,
-  its `reset()` or its destroy. A failed autosave is an edit not saved. For a non-idempotent write,
-  though, the server may have applied it: the guard decides.
+  its `reset()` or its destroy.
 - **Which scope.** A mutation joins the closest scope of its injector: the `injector` option when
-  given, else its injection context. A mutation created with a longer-lived `injector`, to outlive
-  the component, isn't in the route's scope: leaving the route doesn't abort it.
-- **Where to read it.** `inject(MutationScope)` resolves the closest scope of the injector it runs
-  in. A functional guard runs in the route's injector: it sees a scope in the route's `providers`,
-  not one in the component's. A guard class resolves it where it is created: provide it in the
-  route's `providers` next to the scope, not in root. A component sees both, so a component that
-  injects the scope can answer the guard itself (`canDeactivate: [(c: Editor) => c.canLeave()]`).
-- **Nesting.** A scope also counts the calls of the scopes nested in it: one in the root
+  given, else its injection context. One created with a longer-lived `injector`, to outlive the
+  component, isn't in the route's scope: leaving the route doesn't abort it.
+- **Nesting.** A scope also counts the calls and errors of the scopes nested in it: one in the root
   `providers` gives an app-wide "Saving…" indicator.
-- **The guard is yours.** The library only tells whether writes are pending. Confirming, blocking
-  or waiting for them is up to the app: see
-  [Leaving a page while writes are pending](./RECIPES.md#leaving-a-page-while-writes-are-pending).
 - **`beforeUnload`.** The browser shows its own message, only after the user has interacted with
-  the page, and may not fire the event on mobile. The listener is only set while a call is
-  pending. Ignored on the server.
+  the page, and mobile browsers may not ask at all. Ignored on the server.
 
 ## Predicted resource
 
@@ -286,55 +266,58 @@ Declare the mutations first and annotate the input of their function: the types 
 | `remove(m, opts?)` | hides the entity, given as itself or its key                    | the entity removed                    |
 
 The compiler checks the response against the resource: a whole entity for `insert()`, its fields
-for `update()`, extra fields allowed. For a response that isn't the entity, e.g. `204 No Content`,
-pass `{ reload: true }`.
+for `update()`, extra fields allowed. Pass `{ reload: true }` when the response isn't the entity
+(`204 No Content`), or when the server decides what the list holds or in which order (sorted,
+filtered, paginated): a written response stays where the view put it until the next reload.
 
-A row identified by several fields takes a tuple of fields: `key: ['userId', 'teamId']`, and
-`remove()` accepts `['a', 'red']`. An input missing one of the fields, e.g. a partial `update()`,
-reaches no row, nor does a `null` one. A function covers the other cases, e.g.
-`key: (row) => row.slug ?? row.id`; it may return `undefined` for no key. An object key doesn't compile: a new one each call would never
-be found.
+### Keys
 
-An object takes a key too, so a call on user 1 is neither shown nor written once the resource holds
-user 2. For an object without an id, e.g. the current user's settings, pass a constant:
-`key: () => 'settings'`.
+- **Several fields**: `key: ['userId', 'teamId']`, and `remove()` accepts `['a', 'red']`.
+- **Anything else**: a function, e.g. `key: (row) => row.slug ?? row.id`, which may return
+  `undefined` for no key. An object key doesn't compile: a new one each call would never be found.
+- **An object** takes a key too, so a call on user 1 is neither shown nor written once the resource
+  holds user 2. Without an id, e.g. the current user's settings, pass a constant:
+  `key: () => 'settings'`.
+- **No key**: an input whose key, or one of its fields, is missing or `null` reaches no row.
 
-List the inserts first, so an update or a remove reaches an entity still being created, and
-generate its id in the input (`crypto.randomUUID()`). With an id the server generates, the
-pending input has no key: if a reload lands with the new entity before the response does, it shows
-twice until then. A mutation left out of `mutations` doesn't show: reload the view in its
-`onSuccess`.
+### Listing the mutations
 
-When the server decides what the list holds or in which order (sorted, filtered or paginated),
-pass `{ reload: true }`: a written response stays where the view put it, a creation at the end,
-an entity that no longer fits the filter still listed, until the next reload.
+- List the inserts first, so an update or a remove reaches an entity still being created, and
+  generate its id in the input (`crypto.randomUUID()`). With an id the server generates, the entity
+  shows twice if a reload brings it before the response lands.
+- A mutation can be listed twice, e.g. `insert(save)` and `update(save)` for an upsert: a success
+  then reloads the source, even once its response is written.
+- The calls of one mutation show in the order they started.
+- A mutation left out doesn't show: reload the view in its `onSuccess`.
 
-- **Success.** The response is written in the same task as the call leaves the pending ones: the
-  old value never shows in between. It reloads instead when another call on the same entity was in
-  flight at the same time, since their responses may land out of order (for `insert()`, any other
-  creation, since the server orders the list). A call waiting in a queue
-  isn't in flight: put the mutations on a `mutationQueue()` keyed by entity to write every response.
-  Meanwhile, calls show in the order they started. It also reloads when the response reaches
-  nothing in the source: an `update()` response without its key or for an entity not in the list,
-  or an empty body.
-- **Failure.** The call leaves the view; the source reloads, since the write may have been applied.
-- **Abort.** A call aborted by `reset()` or destroy leaves the view. If its request had left, the
-  source reloads (the table above: **Maybe**).
-- **Source loading.** It isn't written, since that would abort the load: it reloads after, as with
-  `reload: true`. The call shows until that reload ends.
-- **Params changed.** A creation made before the source loads with new params, e.g. another team,
-  isn't shown in the new list nor written into it: the source reloads once it settles. Params that
-  change again before that load ends go unseen.
-- **Source in error or without a value.** Shown as is. An idle source has nothing to reload: its
-  successful calls are dropped.
-- **One reload per burst**, once none of the view's mutations has a call pending and the load in
-  progress has ended, since Angular ignores `reload()` during a load.
+### Writing or reloading
 
-The source must have a `reload()` and an `update()`: a `resource()`, an `httpResource()` or an
-`rxResource()`. Once written, its status is `'local'`, as after any `update()`.
-`predictedResource()` needs Angular 21.2+ (`resourceFromSnapshots()`). It works with `mutation()`,
-`rxMutation()` and `httpMutation()`, not with a `MutationRef` implemented by hand: the view would
-show its pending calls, but neither write nor reload after them.
+A success writes the response in the same task as the call leaves the pending ones, so the old value
+never shows in between. The source reloads instead:
+
+- after a failure, or an abort once the request had left (**Maybe** in
+  [Cancellations](#cancellations)): the write may have been applied;
+- when another call on the same entity was in flight at the same time (for `insert()`, any other
+  creation): their responses may land out of order. A call waiting in a queue isn't in flight: a
+  `mutationQueue()` keyed by entity writes every response;
+- when the response reaches nothing: no key, an entity not in the list, an empty
+  body for `insert()` or `update()`;
+- when the source is loading, since writing would abort the load;
+- for a creation made before the source's params changed, e.g. another team, which isn't shown in the
+  new list. Params that change again before that load ends go unseen.
+
+A successful call that waits for a reload shows until it ends, except that last one. A burst of
+calls reloads once, when none is pending any more and the load in progress has ended.
+
+A source in error or without a value shows as is. An idle source has nothing to reload: its
+successful calls are dropped.
+
+### Requirements
+
+The source needs a `reload()` and an `update()`: a `resource()`, an `httpResource()` or an
+`rxResource()`. Once written, its status is `'local'`, as after any `update()`. The view works with
+`mutation()`, `rxMutation()` and `httpMutation()`: it would show the pending calls of a
+`MutationRef` implemented by hand, but neither write nor reload after them.
 
 ## rxMutation & httpMutation
 
@@ -345,9 +328,9 @@ For Observables, two variants mirror Angular's split between its RxJS and HTTP r
 | `rxResource`    | **`rxMutation`**   | `@ngsignal/mutation/rxjs-interop` | any Observable, e.g. an existing service: `(dto) => this.users.create(dto)` |
 | `httpResource`  | **`httpMutation`** | `@ngsignal/mutation/http`         | a request description: `(dto) => ({ method: 'POST', url, body: dto })` |
 
-`httpMutation()` also takes the request description first, the way `httpResource()` takes its
-URL, and the other options second: `httpMutation<User, User>((user) => ({ method: 'PUT', url, body: user }))`.
-So do `.text()`, `.blob()` and `.arrayBuffer()`.
+Like `mutation()`, `httpMutation()` and its `.text()`, `.blob()` and `.arrayBuffer()` take the request
+description first and the other options second, or one object with `request`. `rxMutation()` only
+takes an object, with `mutationFn`.
 
 They live in secondary entry points, so the main entry never loads RxJS or Angular's HTTP client.
 They need RxJS 6.5+ or 7 and, for the HTTP variant, `@angular/common`: both are optional peer

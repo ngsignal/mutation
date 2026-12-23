@@ -90,8 +90,7 @@ saves of one document stay in order, the other documents save at once.
 ```ts
 private readonly docWrites = mutationQueue();
 
-readonly save = mutation<Draft, Doc>({
-  mutationFn: (draft, abortSignal) => this.api.save(draft, abortSignal),
+readonly save = mutation((draft: Draft, abortSignal) => this.api.save(draft, abortSignal), {
   concurrency: { queue: this.docWrites, key: (draft) => draft.docId },
 });
 ```
@@ -104,9 +103,12 @@ Observable, e.g. an existing service. Upload progress needs `withXhr()` on Angul
 [the recipe](./docs/RECIPES.md#upload-progress).
 
 ```ts
-readonly uploadAvatar = httpMutation<File, User>({
-  request: (file) => ({ method: 'POST', url: '/api/avatar', body: file, reportProgress: true }),
-});
+readonly uploadAvatar = httpMutation<File, User>((file) => ({
+  method: 'POST',
+  url: '/api/avatar',
+  body: file,
+  reportProgress: true,
+}));
 ```
 
 ```html

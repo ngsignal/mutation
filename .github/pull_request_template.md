@@ -51,7 +51,7 @@ What callers must change, as written in the CHANGELOG entry.
 - [ ] `npm run lint`, `typecheck`, `test:coverage` (100%) and `build` pass locally
 - [ ] `npm run check:exports` passes, if an entry point, export or import path changed
 - [ ] `npm run test:rxjs6` passes, if `rxjs-interop` or `http` changed
-- [ ] No Angular API newer than v21, no new dependency, no decorator in `src/`
+- [ ] No Angular API newer than v21.2, no new dependency, no decorator in `src/`
 - [ ] Test added or updated in the matching `*.spec.ts`
 - [ ] `Feature:` or `Fix:` entry under `## Unreleased` in the CHANGELOG, and README or `docs/` updated, if the public API or behavior changes
 - [ ] CI green: `build-and-test`, `demo`, `angular-compat`, `rxjs-compat`

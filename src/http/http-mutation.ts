@@ -1,7 +1,7 @@
 import { HttpClient, HttpEventType, type HttpResponse } from '@angular/common/http';
-import { Injector, inject } from '@angular/core';
 import { filter, map, tap } from 'rxjs/operators';
-import { assertInjectionContextUnlessInjector, createMutation } from '../core/mutation.js';
+import { resolveInjector } from '../core/injector.js';
+import { createMutation } from '../core/mutation.js';
 import { toAbortablePromise } from '../internal/to-abortable-promise.js';
 import { HttpMutationParseError } from './http-mutation-parse-error.js';
 import type { HttpMutationFn, HttpMutationOptions, HttpMutationRef } from './http-mutation.types.js';
@@ -28,14 +28,14 @@ function makeHttpMutationFn(responseType: ResponseType) {
   ): HttpMutationRef<TInput, TOutput, TError> {
     const options: HttpMutationOptions<TInput, TOutput, TError, never> =
       typeof requestOrOptions === 'function' ? { ...shorthandOptions, request: requestOrOptions } : requestOrOptions;
-    assertInjectionContextUnlessInjector(options, httpMutation);
     const { request, parse, ...mutationOptions } = options;
-    const injector = options.injector ?? inject(Injector);
+    const injector = resolveInjector(options, httpMutation);
     const http = injector.get(HttpClient);
     const responseState = createHttpResponseState(options.debugName);
 
     const mutationRef = createMutation<TInput, TOutput, TError, HttpCallContext>(
-      { ...mutationOptions, injector },
+      injector,
+      mutationOptions,
       {
         createContext: () => ({ response: undefined }),
         run: (input, { abortSignal, context }) => {

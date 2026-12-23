@@ -2,19 +2,18 @@ import {
   computed,
   DestroyRef,
   effect,
-  inject,
-  Injector,
   linkedSignal,
   resourceFromSnapshots,
   signal,
   untracked,
+  type Injector,
   type Resource,
   type ResourceSnapshot,
   type Signal,
   type WritableSignal,
 } from '@angular/core';
 import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
-import { assertInjectionContextUnlessInjector } from './mutation.js';
+import { resolveInjector } from './injector.js';
 import { keyReader, type Change, type KeyedChanges } from './predicted-changes.js';
 import { trackContention } from './predicted-contention.js';
 import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, PredictedResource } from './predicted.types.js';
@@ -90,8 +89,7 @@ export function predictedResource(
   source: Source<unknown>,
   options: PredictedListOptions<readonly unknown[], PredictedKeyOption<unknown>> | PredictedObjectOptions<unknown>,
 ): PredictedResource<unknown> {
-  assertInjectionContextUnlessInjector(options, predictedResource);
-  const injector = options.injector ?? inject(Injector);
+  const injector = resolveInjector(options, predictedResource);
   const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key: keyReader(options.key) };
   const { confirmed, outdated } = trackCalls(view, injector);
 
@@ -134,7 +132,8 @@ function trackCalls(
       settled: (settled) => {
         // An older prediction still awaiting reload would mask a direct write to the same entity.
         const awaiting = untracked(confirmed).filter((entry) => entry.owesReload);
-        const isContended = contention.settle(change, settled, awaiting);
+        const isContended = contention.isContended(change, settled, awaiting);
+        contention.settled(change, settled);
         const isOutdated = untracked(outdated).has(settled.call);
         if (settled.ok && !change.reload && !isContended && !isOutdated && writeResponse(view, change, settled)) {
           return;

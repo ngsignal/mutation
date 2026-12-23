@@ -2,23 +2,16 @@ import {
   signal,
   computed,
   untracked,
-  inject,
-  Injector,
   DestroyRef,
   ErrorHandler,
-  assertInInjectionContext,
   PendingTasks,
+  type Injector,
 } from '@angular/core';
 import { markMaybeSent, neverSentError, wasNeverSent } from './abort-error.js';
-import {
-  exposePendingCalls,
-  notifyMutationAborted,
-  notifyMutationLanded,
-  notifyMutationSent,
-  notifyMutationSettled,
-} from './call-listeners.js';
+import { openCallChannel, type Outcome } from './call-listeners.js';
 import { createCallTracker, type Call } from './call-tracker.js';
 import { createConcurrencyGate } from './concurrency.js';
+import { resolveInjector } from './injector.js';
 import {
   noExtraContext,
   signalNamer,
@@ -28,7 +21,7 @@ import {
 } from './mutation-adapter.js';
 import { membershipOf, MutationScope, trackScopeError } from './mutation-scope.js';
 import { IDLE, failed, started, succeeded, type MutationState } from './mutation-state.js';
-import type { MutationCallbackContext, MutationOptions, MutationRef, MutationStatus } from './mutation.types.js';
+import type { MutationOptions, MutationRef, MutationStatus } from './mutation.types.js';
 
 /**
  * Creates a mutation: a write (POST, PUT, PATCH, DELETE) whose state is exposed as signals, the
@@ -62,29 +55,18 @@ export function mutation<TInput, TOutput, TError>(
 ): MutationRef<TInput, TOutput, TError> {
   const options: MutationOptions<TInput, TOutput, TError> =
     typeof fnOrOptions === 'function' ? { ...shorthandOptions, mutationFn: fnOrOptions } : fnOrOptions;
-  assertInjectionContextUnlessInjector(options, mutation);
-  return createMutation<TInput, TOutput, TError, NoExtraContext>(options, {
+  return createMutation<TInput, TOutput, TError, NoExtraContext>(resolveInjector(options, mutation), options, {
     createContext: noExtraContext,
     run: (input, call) => options.mutationFn(input, call.abortSignal),
   });
 }
 
-/** Lets `options.injector` stand in for an injection context, the way `resource()` does. */
-export function assertInjectionContextUnlessInjector(
-  options: { injector?: Injector },
-  debugFn: Parameters<typeof assertInInjectionContext>[0],
-): void {
-  if (!options.injector) {
-    assertInInjectionContext(debugFn);
-  }
-}
-
-/** Shared by `mutation()` and its adapters, which check the injection context first. */
+/** Shared by `mutation()` and its adapters. */
 export function createMutation<TInput, TOutput, TError, TExtra extends object>(
+  injector: Injector,
   options: MutationAdapterOptions<TInput, TOutput, TError, TExtra>,
   adapter: MutationAdapter<TInput, TOutput, TExtra>,
 ): MutationRef<TInput, TOutput, TError> {
-  const injector = options.injector ?? inject(Injector);
   const destroyRef = injector.get(DestroyRef);
   const pendingTasks = injector.get(PendingTasks);
   const errorHandler = injector.get(ErrorHandler, null);
@@ -112,7 +94,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
 
   const gate = createConcurrencyGate(options.concurrency);
   const calls = createCallTracker<TInput>(pendingTasks, destroyRef, reset, named('pendingInputs'), scope);
-  exposePendingCalls(calls.pendingInputs, calls.pendingCalls);
+  const views = openCallChannel(calls.pendingInputs, calls.pendingCalls);
   const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
 
   // Also runs on destroy. Back to idle before aborting, so a call that an abort listener starts keeps its state.
@@ -127,24 +109,26 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
    * or destroy commits nothing: the caller asked to forget it. If it was sent, a view still hears
    * of it, since the server may have applied it.
    */
-  function commit(
-    call: Call<TInput>,
-    { extra, wasSent }: { extra: TExtra; wasSent: boolean },
-    settle: (current: State) => State,
-    notify: (context: MutationCallbackContext & TExtra) => void,
-  ): void {
+  function commit(call: Call<TInput>, outcome: Outcome<TOutput, TError>, { extra, wasSent }: { extra: TExtra; wasSent: boolean }): void {
     call.finish(() => {
       if (call.abortSignal.aborted) {
         if (wasSent) {
-          runCallback(() => notifyMutationAborted(calls.pendingInputs, call));
+          runCallback(() => views.aborted(call));
         }
         return;
       }
-      const isLatest = calls.isLatest(call);
-      if (isLatest) {
-        updateState(settle);
+      const context = { ...extra, isLatest: calls.isLatest(call) };
+      if (context.isLatest) {
+        updateState((current) => (outcome.ok ? succeeded(current, outcome.output) : failed(current, outcome.error)));
       }
-      notify({ ...extra, isLatest });
+      // Before the callbacks, like the signals: a call they start settles after this one.
+      runCallback(() => views.settled({ call, ...outcome }));
+      if (outcome.ok) {
+        runCallback(() => options.onSuccess?.(outcome.output, call.input, context));
+      } else {
+        runCallback(() => options.onError?.(outcome.error, call.input, context));
+      }
+      runCallback(() => options.onSettled?.(outcome.output, outcome.error, call.input, context));
     });
   }
 
@@ -189,11 +173,11 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       const task = untracked(() =>
         gate.run(() => {
           mutationFnStarted = true;
-          runCallback(() => notifyMutationSent(calls.pendingInputs, call));
+          runCallback(() => views.sent(call));
           const response = adapter.run(input, { abortSignal: call.abortSignal, context: extra });
           // A side branch, subscribed before the gate: told before a queue lets the next call leave,
           // with no extra tick on the call itself.
-          const landed = () => runCallback(() => notifyMutationLanded(calls.pendingInputs, call));
+          const landed = () => runCallback(() => views.landed(call));
           void Promise.resolve(response).then(landed, landed);
           return response;
         }, call),
@@ -208,21 +192,11 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       if (mutationFnStarted) {
         markMaybeSent(err);
       }
-      const error = err as TError;
-      commit(call, { extra, wasSent: mutationFnStarted }, (current) => failed(current, error), (context) => {
-        runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: false }));
-        runCallback(() => options.onError?.(error, call.input, context));
-        runCallback(() => options.onSettled?.(undefined, error, call.input, context));
-      });
+      commit(call, { ok: false, error: err as TError }, { extra, wasSent: mutationFnStarted });
       throw err;
     }
     // Out of the `try`: nothing after a successful write can turn it into an error.
-    commit(call, { extra, wasSent: true }, (current) => succeeded(current, result), (context) => {
-      // Before the callbacks, like the signals: a call they start settles after this one.
-      runCallback(() => notifyMutationSettled(calls.pendingInputs, { call, ok: true, output: result }));
-      runCallback(() => options.onSuccess?.(result, call.input, context));
-      runCallback(() => options.onSettled?.(result, undefined, call.input, context));
-    });
+    commit(call, { ok: true, output: result }, { extra, wasSent: true });
     return result;
   }
 

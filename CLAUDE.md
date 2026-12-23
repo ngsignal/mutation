@@ -31,39 +31,21 @@ npm run test:rxjs6      # suite on RxJS 6 (CI job rxjs-compat), see agent_docs/t
 ## Layout
 
 ```
-src/index.ts                     # main entry `@ngsignal/mutation`: mutation(), mutationQueue(), wasNeverSent(), the mutation scope, predictedResource() and its mutations, and their types only
-src/core/mutation.ts             # mutation() and createMutation(), the machinery its adapters share
-src/core/mutation-adapter.ts     # createMutation()'s adapter contract, not exported
-src/core/mutation.types.ts       # public types, shipped as .d.ts: changing them is an API change
-src/core/concurrency.ts          # mutation()'s concurrency modes (ConcurrencyGate), not exported
-src/core/mutation-queue.ts       # mutationQueue(), exported, and the write queue behind 'queue' and shared queues
-src/core/call-tracker.ts         # mutation()'s calls in flight and latest call, not exported
-src/core/mutation-state.ts       # mutation()'s state and its pure transitions, not exported
-src/core/abort-error.ts          # neverSentError(), abortedError(), not exported; wasNeverSent(), exported
-src/core/mutation-scope.ts       # MutationScope and provideMutationScope(), exported: pending calls per injector subtree
-src/core/predicted.ts           # predictedResource(): a view of a resource with the pending calls applied
-src/core/predicted-changes.ts   # insert(), update(), remove(): how a call shows and how its response is written, by key
-src/core/predicted-contention.ts # whether a settled call overlapped another one on the same entity
-src/core/predicted.types.ts     # their public types, shipped as .d.ts
-src/core/call-listeners.ts       # how createMutation() tells predictedResource() a call left or settled, not exported
-src/rxjs-interop/index.ts        # entry `@ngsignal/mutation/rxjs-interop`
-src/rxjs-interop/rx-mutation.ts  # rxMutation() and its public types
-src/http/index.ts                # entry `@ngsignal/mutation/http`
-src/http/http-mutation.ts        # httpMutation() and its variants
-src/http/http-mutation.types.ts  # public types, shipped as .d.ts
-src/http/http-mutation-parse-error.ts  # HttpMutationParseError, exported
-src/http/http-response-state.ts  # the HTTP signals and each call's response, not exported
-src/http/send-request.ts         # request description → HttpClient, not exported
-src/internal/                    # helpers shared by the adapters, never exported from an entry point
-src/testing/                     # spec helpers, excluded from the build
-src/**/*.spec.ts                 # one spec file per source file, next to it
-src/http/*.integration.spec.ts   # real requests to src/testing/http-test-server.ts (see agent_docs/testing.md)
-docs/API.md             # API reference: options, members, concurrency, cancellations
-docs/ARCHITECTURE.md    # design rationale, comparison with TanStack Query and NgRx Toolkit
-docs/RECIPES.md         # userland patterns (resource refresh, optimistic updates, …)
-docs/ROADMAP.md         # what is planned before 1.0, and what is out of scope
-examples/demo/          # Angular demo app (own package.json, own CLAUDE.md), built in CI against this commit
+src/index.ts          # main entry `@ngsignal/mutation`
+src/core/             # mutation() and createMutation(), the machinery its adapters share; predictedResource()
+src/rxjs-interop/     # entry `@ngsignal/mutation/rxjs-interop`: rxMutation()
+src/http/             # entry `@ngsignal/mutation/http`: httpMutation()
+src/internal/         # helpers shared by the adapters, never exported from an entry point
+src/testing/          # spec helpers, excluded from the build
+docs/API.md           # what each option and member does
+docs/RECIPES.md       # userland patterns
+docs/ARCHITECTURE.md  # why: design rationale, comparison with TanStack Query and NgRx Toolkit
+docs/ROADMAP.md       # what is planned before 1.0, and what is out of scope
+examples/demo/        # Angular demo app (own package.json, own CLAUDE.md), built in CI against this commit
 ```
+
+- `*.types.ts` files are public types, shipped as `.d.ts`: changing them is an API change.
+- One spec file per source file, next to it; `*.integration.spec.ts` sends real requests.
 
 `src/` is the source of truth; README and docs can drift during `0.x`. Flag mismatches
 instead of copying the README.

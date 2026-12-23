@@ -111,11 +111,11 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   }
 
   const gate = createConcurrencyGate(options.concurrency);
-  const calls = createCallTracker<TInput>(pendingTasks, destroyRef, named('pendingInputs'), scope);
+  const calls = createCallTracker<TInput>(pendingTasks, destroyRef, reset, named('pendingInputs'), scope);
   exposePendingCalls(calls.pendingInputs, calls.pendingCalls);
   const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
 
-  // Back to idle before aborting, so a call that an abort listener starts keeps its state.
+  // Also runs on destroy. Back to idle before aborting, so a call that an abort listener starts keeps its state.
   function reset(): void {
     updateState(() => IDLE);
     adapter.onReset?.();

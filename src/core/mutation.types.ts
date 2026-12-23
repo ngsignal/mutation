@@ -91,7 +91,7 @@ export interface MutationOptions<
     | QueueLatestConcurrency
     | MutationQueue
     | KeyedMutationQueue<TInput>;
-  /** Needed outside an injection context. Destroying it aborts in-flight calls, like `reset()`. */
+  /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */
   injector?: Injector;
   /** Names the state signals in Angular DevTools: `'save'` gives `save.status`, `save.value`, … */
   debugName?: string;

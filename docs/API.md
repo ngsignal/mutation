@@ -286,8 +286,8 @@ filtered, paginated): a written response stays where the view put it until the n
 - List the inserts first, so an update or a remove reaches an entity still being created, and
   generate its id in the input (`crypto.randomUUID()`). With an id the server generates, the entity
   shows twice if a reload brings it before the response lands.
-- A mutation listed twice, e.g. `insert(save)` and `update(save)` for an upsert, shows as expected,
-  but its successes reload the source instead of writing the response.
+- A mutation can be listed twice, e.g. `insert(save)` and `update(save)` for an upsert: a success
+  may then reload the source, even once its response is written.
 - The calls of one mutation show in the order they started.
 - A mutation left out doesn't show: reload the view in its `onSuccess`.
 

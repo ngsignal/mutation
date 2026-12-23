@@ -1,20 +1,10 @@
 import { signal } from '@angular/core';
-import {
-  exposePendingCalls,
-  notifyMutationAborted,
-  notifyMutationLanded,
-  notifyMutationSent,
-  notifyMutationSettled,
-  onMutationCalls,
-  pendingCallsOf,
-  type CallRef,
-  type SettledCall,
-} from './call-listeners';
+import { onMutationCalls, openCallChannel, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners';
 
 const SENT = { input: 'input', order: 0 };
 const ABORTED = { input: 'aborted', order: 1 };
 const CALL = { call: SENT, ok: true as const, output: 'output' };
-const FAILED = { call: { input: 'failed', order: 2 }, ok: false as const };
+const FAILED = { call: { input: 'failed', order: 2 }, ok: false as const, error: 'error' };
 
 function listener() {
   return {
@@ -25,14 +15,19 @@ function listener() {
   };
 }
 
+function openChannel() {
+  const id = {};
+  return { id, channel: openCallChannel(id, () => []) };
+}
+
 describe('call listeners', () => {
-  // First: the registry is only created by the first listener.
-  it('does nothing before any listener was registered', () => {
-    expect(() => notifyMutationSent({}, SENT)).not.toThrow();
-    expect(() => notifyMutationLanded({}, SENT)).not.toThrow();
-    expect(() => notifyMutationAborted({}, SENT)).not.toThrow();
-    expect(() => notifyMutationSettled({}, CALL)).not.toThrow();
-    expect(pendingCallsOf(signal(['input']))).toEqual([SENT]);
+  // First: the registry is only created by the first mutation.
+  it('hears nothing from a mutation implemented by hand, and reads one call per input', () => {
+    const pendingInputs = signal(['input']);
+    const stop = onMutationCalls(pendingInputs, listener());
+
+    expect(pendingCallsOf(pendingInputs)).toEqual([SENT]);
+    expect(stop).not.toThrow();
   });
 
   it('reads the calls a mutation exposes behind its pending inputs, or one call per input of another signal', () => {
@@ -41,7 +36,7 @@ describe('call listeners', () => {
       { input: 'same', order: 0 },
       { input: 'same', order: 1 },
     ];
-    exposePendingCalls(pendingInputs, () => calls);
+    openCallChannel(pendingInputs, () => calls);
 
     const [first, second] = pendingCallsOf(pendingInputs);
     expect([first, second]).toEqual(calls);
@@ -51,17 +46,17 @@ describe('call listeners', () => {
   });
 
   it('tells every listener of the id that a call left, landed, then settled', () => {
-    const id = {};
+    const { id, channel } = openChannel();
     const first = listener();
     const second = listener();
     onMutationCalls(id, first);
     onMutationCalls(id, second);
 
-    notifyMutationSent(id, SENT);
-    notifyMutationLanded(id, SENT);
-    notifyMutationSettled(id, CALL);
+    channel.sent(SENT);
+    channel.landed(SENT);
+    channel.settled(CALL);
 
-    notifyMutationAborted(id, ABORTED);
+    channel.aborted(ABORTED);
 
     for (const each of [first, second]) {
       expect(each.aborted).toHaveBeenCalledWith(ABORTED);
@@ -72,27 +67,27 @@ describe('call listeners', () => {
   });
 
   it('tells a listener registered during a notification from the next call on', () => {
-    const id = {};
+    const { id, channel } = openChannel();
     const late = listener();
     onMutationCalls(id, { ...listener(), settled: () => onMutationCalls(id, late) });
 
-    notifyMutationSettled(id, CALL);
+    channel.settled(CALL);
     expect(late.settled).not.toHaveBeenCalled();
 
-    notifyMutationSettled(id, FAILED);
+    channel.settled(FAILED);
     expect(late.settled).toHaveBeenCalledWith(FAILED);
   });
 
   it('stops telling a listener once its stop function ran, and leaves the others', () => {
-    const id = {};
+    const { id, channel } = openChannel();
     const stopped = listener();
     const kept = listener();
     const stop = onMutationCalls(id, stopped);
     onMutationCalls(id, kept);
 
     stop();
-    notifyMutationSent(id, SENT);
-    notifyMutationSettled(id, CALL);
+    channel.sent(SENT);
+    channel.settled(CALL);
 
     expect(stopped.sent).not.toHaveBeenCalled();
     expect(stopped.settled).not.toHaveBeenCalled();
@@ -101,23 +96,24 @@ describe('call listeners', () => {
   });
 
   it('reports all listener failures after notifying the remaining views', () => {
-    const id = {};
+    const { id, channel } = openChannel();
     const failed = () => { throw new Error('invalid key'); };
     onMutationCalls(id, { ...listener(), settled: failed });
     onMutationCalls(id, { ...listener(), settled: failed });
     const last = listener();
     onMutationCalls(id, last);
 
-    expect(() => notifyMutationSettled(id, CALL)).toThrow(AggregateError);
+    expect(() => channel.settled(CALL)).toThrow(AggregateError);
     expect(last.settled).toHaveBeenCalledOnce();
   });
 
-  it('ignores an id nobody listens to, and the listeners of other ids', () => {
+  it('tells nobody without a listener, nor the listeners of another mutation', () => {
+    const { channel } = openChannel();
     const other = listener();
-    onMutationCalls({}, other);
+    onMutationCalls(openChannel().id, other);
 
-    notifyMutationSent({}, SENT);
-    notifyMutationSettled({}, CALL);
+    channel.sent(SENT);
+    channel.settled(CALL);
 
     expect(other.sent).not.toHaveBeenCalled();
     expect(other.settled).not.toHaveBeenCalled();

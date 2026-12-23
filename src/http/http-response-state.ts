@@ -8,6 +8,7 @@ import {
 } from '@angular/common/http';
 import { signal } from '@angular/core';
 import type { PartialObserver } from 'rxjs';
+import { signalNamer } from '../core/mutation-adapter.js';
 
 /** What `httpMutation()` adds to a call's callback context, filled from its events. */
 export interface HttpCallContext {
@@ -15,11 +16,12 @@ export interface HttpCallContext {
 }
 
 /** The HTTP signals of `HttpMutationRef`, fed by the latest request sent. */
-export function createHttpResponseState() {
-  const uploadProgress = signal<HttpProgressEvent | undefined>(undefined);
-  const downloadProgress = signal<HttpProgressEvent | undefined>(undefined);
-  const statusCode = signal<number | undefined>(undefined);
-  const headers = signal<HttpHeaders | undefined>(undefined);
+export function createHttpResponseState(debugName: string | undefined) {
+  const named = signalNamer(debugName);
+  const uploadProgress = signal<HttpProgressEvent | undefined>(undefined, named('uploadProgress'));
+  const downloadProgress = signal<HttpProgressEvent | undefined>(undefined, named('downloadProgress'));
+  const statusCode = signal<number | undefined>(undefined, named('statusCode'));
+  const headers = signal<HttpHeaders | undefined>(undefined, named('headers'));
   let generation = 0;
 
   function clear(): void {

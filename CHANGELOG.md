@@ -14,6 +14,9 @@
   object: a call made before the params changed never lands in another entity. See
   [the API](./docs/API.md#predicted-resource) and [Optimistic updates](./docs/RECIPES.md#optimistic-updates).
 - Fix: synchronous cancellation rejects `mutate()` and stops synchronous RxJS producers immediately.
+- Fix: `debugName` also names the signals `httpMutation()` adds (`save.statusCode`, …).
+- Fix: a `debounce` over 2³¹ - 1 ms throws a `RangeError` when the mutation is created: `setTimeout()`
+  took it for no delay, and the call was sent at once.
 
 ## 0.12.0
 

@@ -21,6 +21,7 @@ import { createCallTracker, type Call } from './call-tracker.js';
 import { createConcurrencyGate } from './concurrency.js';
 import {
   noExtraContext,
+  signalNamer,
   type MutationAdapter,
   type MutationAdapterOptions,
   type NoExtraContext,
@@ -89,8 +90,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   const errorHandler = injector.get(ErrorHandler, null);
   const scope = membershipOf(injector.get(MutationScope, null));
 
-  const named = (member: string) =>
-    options.debugName === undefined ? undefined : { debugName: `${options.debugName}.${member}` };
+  const named = signalNamer(options.debugName);
   type State = MutationState<TInput, TOutput, TError>;
   const state = signal<State>(IDLE, named('state'));
   const snapshot = computed(() => state().snapshot, named('snapshot'));

@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Fix: a pending `whenSettled()` also waits for writes started synchronously by mutation callbacks.
+- Fix: a pending `whenSettled()` also waits for the writes started by mutation callbacks, or chained
+  with `await` after a call. It resolves a task after the last call settles.
 - **Breaking:** the `@angular/core` and `@angular/common` peers need Angular 21.2 or later (was
   21.0), for `resourceFromSnapshots()`.
 - Feature (experimental): `predictedResource(source, { key: 'id', mutations })` returns a

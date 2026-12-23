@@ -207,7 +207,7 @@ component's. Every mutation created under it reports its calls and errors to it:
 | --------------- | ----------------- | ---------------------------------------------------------------- |
 | `isPending`     | `Signal<boolean>` | true while a call of a mutation under the scope is pending       |
 | `hasError`      | `Signal<boolean>` | true while a mutation under the scope is in error (`isError()`)  |
-| `whenSettled()` | `Promise<void>`   | resolves once `isPending()` is false, at once if it already is   |
+| `whenSettled()` | `Promise<void>`   | resolves once `isPending()` stays false until the next task, so writes chained with `await` count too; at once if nothing is pending |
 
 | Option          | Type      |                                                                       |
 | --------------- | --------- | --------------------------------------------------------------------- |

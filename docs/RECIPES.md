@@ -239,6 +239,18 @@ The guard is yours to write. Some variants:
 - **Your own dialog**: return its result, a `Promise<boolean>` or an `Observable<boolean>`.
 - **Wait for the writes instead of asking**: `() => inject(MutationScope).whenSettled().then(() => true)`.
   A request that never settles then blocks the navigation: bound it with a timeout.
+  It also waits for a write chained with `await`, but not across other asynchronous work, e.g. a
+  `fetch()` between the two. Put writes that belong together in one mutation, a single pending call
+  from start to end:
+
+  ```ts
+  readonly save = mutation(async (draft: InvoiceDraft, abortSignal) => {
+    const invoice = await this.api.create(draft, abortSignal);
+    await this.api.attach(invoice.id, draft.file, abortSignal);
+    return invoice;
+  });
+  ```
+
 - **Edits not submitted yet**: the scope only knows the writes already passed to `mutate()`.
   Check the form too, through the component the guard receives:
 

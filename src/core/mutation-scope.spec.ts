@@ -495,7 +495,7 @@ describe('MutationScope.whenSettled()', () => {
 
     second.resolve('second');
     await secondCall;
-    expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
+    await expect(settled).resolves.toBeUndefined();
   });
 
   it('waits for the write started synchronously by a success callback', async () => {
@@ -513,7 +513,28 @@ describe('MutationScope.whenSettled()', () => {
     expect(await outcomeAfterATask(settled)).toBe('pending');
 
     followUp.resolve('done');
-    expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
+    await expect(settled).resolves.toBeUndefined();
+  });
+
+  it('waits for the writes chained with await after the previous one', async () => {
+    const injector = createScopeInjector();
+    const attachment = createDeferred<string>();
+    const create = createMutationIn<void, string>(injector, { mutationFn: () => Promise.resolve('created') });
+    const attach = createMutationIn<void, string>(injector, { mutationFn: () => attachment.promise });
+    const save = async () => {
+      await create.mutate();
+      await attach.mutate();
+    };
+
+    const saved = save();
+    const settled = injector.get(MutationScope).whenSettled();
+    await nextTask();
+    expect(attach.isPending()).toBe(true);
+    expect(await outcomeAfterATask(settled)).toBe('pending');
+
+    attachment.resolve('attached');
+    await saved;
+    await expect(settled).resolves.toBeUndefined();
   });
 
   it('resolves when reset() aborts the pending calls', async () => {
@@ -524,7 +545,7 @@ describe('MutationScope.whenSettled()', () => {
     const settled = injector.get(MutationScope).whenSettled();
     m.reset();
 
-    expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
+    await expect(settled).resolves.toBeUndefined();
   });
 
   it('waits for the calls of the scopes nested in it', async () => {
@@ -539,7 +560,7 @@ describe('MutationScope.whenSettled()', () => {
 
     deferred.resolve('ok');
     await call;
-    expect(await outcomeAfterATask(settled)).toEqual({ resolved: undefined });
+    await expect(settled).resolves.toBeUndefined();
   });
 });
 

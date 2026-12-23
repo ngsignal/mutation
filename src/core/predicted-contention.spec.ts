@@ -127,6 +127,20 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('writes nothing for overlapping upserts already pending when the view was created', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const save = controlledMutation<User>();
+    void save.ref.mutate(bob);
+    void save.ref.mutate({ id: 'c', name: 'Cleo' });
+    view(source, [insert(save.ref), update(save.ref)]);
+
+    await settled(save.succeed());
+    expect(write).not.toHaveBeenCalled();
+    await settled(save.succeed());
+
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('writes the response of a call that a call aborted in flight overlapped, then reloads for the aborted one', async () => {
     const { source, reload } = fakeSource(resolved([ada]));
     const rename = controlledMutation<User>();

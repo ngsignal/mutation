@@ -14,8 +14,7 @@ readonly usersResource = resource({
   loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal),
 });
 
-readonly createUser = mutation<string, User>({
-  mutationFn: (name, abortSignal) => this.api.createUser(name, abortSignal),
+readonly createUser = mutation((name: string, abortSignal) => this.api.createUser(name, abortSignal), {
   onSuccess: () => this.usersResource.reload(),
 });
 ```
@@ -24,8 +23,9 @@ Every successful call reloads, superseded or not, so the last reload follows the
 
 ### Optimistic updates
 
-`predictedResource()` shows the calls of mutations over a resource: a delete
-hides its row, a rename shows at once, and the server's response is written into the resource.
+`predictedResource()` shows the calls of mutations over a resource: a delete hides its row, a rename
+shows at once, and the server's response is written into the resource. When it reloads instead is in
+[the API](./API.md#writing-or-reloading).
 
 ```ts
 readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
@@ -43,22 +43,16 @@ readonly users = predictedResource(this.source, {
 @for (user of users.value(); track user.id) { … }
 ```
 
-Nothing to roll back: a failed call leaves the view, the row shows again in place, and the
-resource reloads, since the write may have been applied. React's `useOptimistic` follows the same
-idea.
+Nothing to roll back: a failed call leaves the view, and the row shows again in place.
 
-Two calls on the same user in flight at once may land out of order, so the view reloads rather
-than write their responses. To write every response, queue the mutations per user: a call leaves
-once the previous one on that user answered.
+Two calls on the same user in flight at once reload the resource, since their responses may land out
+of order. To write every response, queue the mutations per user:
 
 ```ts
 readonly writes = mutationQueue();
 readonly renameUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
 readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
 ```
-
-When the response isn't the entity, e.g. `204 No Content`, reload instead:
-`update(this.renameUser, { reload: true })`. A reload also picks up what the server changed besides.
 
 A write that should wait for the server, e.g. a creation that needs the id the server gives, stays
 out of the view: leave it out of `mutations` and reload the view once it succeeds.
@@ -72,9 +66,10 @@ readonly createUser = mutation((name: string, abortSignal) => this.api.createUse
 When the input of a mutation isn't the entity, its key or its changed fields, give the mutation
 that shape and convert for your API in its function: the view reads the input as is.
 
-Under the hood, the view folds each mutation's `pendingInputs()` over the resource. For a single
-call in flight (`'drop'`, a disabled button), `input()` is enough without a view. It outlives the
-call, so check `status()`:
+### Showing one pending call
+
+For a single call in flight (`'drop'`, a disabled button), `input()` is enough without a view. It
+outlives the call, so check `status()`:
 
 ```ts
 readonly title = computed(() => {
@@ -83,9 +78,10 @@ readonly title = computed(() => {
 });
 ```
 
+### Rolling back by hand
+
 When other code reads the resource itself rather than a view, update it right away and roll back
 on failure, only for a write that can't have been applied: never sent, or refused by the server.
-A call aborted in flight may have reached the server.
 
 ```ts
 removeUser(user: User): void {
@@ -117,15 +113,15 @@ export class TodoWrites {
 export class TodoList {
   private readonly writes = inject(TodoWrites);
 
-  readonly rename = httpMutation<{ id: string; title: string }, Todo>({
-    request: ({ id, title }) => ({ method: 'PATCH', url: `/api/todos/${id}`, body: { title } }),
-    concurrency: this.writes.queue,
-  });
+  readonly rename = httpMutation<{ id: string; title: string }, Todo>(
+    ({ id, title }) => ({ method: 'PATCH', url: `/api/todos/${id}`, body: { title } }),
+    { concurrency: this.writes.queue },
+  );
 
-  readonly remove = httpMutation<string, void>({
-    request: (id) => ({ method: 'DELETE', url: `/api/todos/${id}` }),
-    concurrency: this.writes.queue,
-  });
+  readonly remove = httpMutation<string, void>(
+    (id) => ({ method: 'DELETE', url: `/api/todos/${id}` }),
+    { concurrency: this.writes.queue },
+  );
 }
 ```
 
@@ -139,15 +135,15 @@ documents save at once. A mutation on the same queue without a key waits for eve
 ```ts
 private readonly docWrites = mutationQueue();
 
-readonly save = httpMutation<{ docId: string; content: string }, Doc>({
-  request: ({ docId, content }) => ({ method: 'PUT', url: `/api/docs/${docId}`, body: { content } }),
-  concurrency: { queue: this.docWrites, key: (draft) => draft.docId },
-});
+readonly save = httpMutation<{ docId: string; content: string }, Doc>(
+  ({ docId, content }) => ({ method: 'PUT', url: `/api/docs/${docId}`, body: { content } }),
+  { concurrency: { queue: this.docWrites, key: (draft) => draft.docId } },
+);
 
-readonly removeAll = httpMutation<void, void>({
-  request: () => ({ method: 'DELETE', url: '/api/docs' }),
-  concurrency: this.docWrites,
-});
+readonly removeAll = httpMutation<void, void>(
+  () => ({ method: 'DELETE', url: '/api/docs' }),
+  { concurrency: this.docWrites },
+);
 ```
 
 Pitfalls:
@@ -160,7 +156,7 @@ Pitfalls:
   the request description, or with `fetch()`:
 
   ```ts
-  mutationFn: async (draft, abortSignal) => {
+  readonly save = mutation(async (draft: Draft, abortSignal) => {
     const response = await fetch(`/api/docs/${draft.docId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
@@ -168,7 +164,7 @@ Pitfalls:
       signal: AbortSignal.any([abortSignal, AbortSignal.timeout(10_000)]),
     });
     if (!response.ok) throw new Error(`PUT failed with ${response.status}`);
-  },
+  });
   ```
 
 - **Dependent writes**: a failed call doesn't block the queue. When the next one depends on it,
@@ -232,7 +228,9 @@ mutation created under it, so a guard can check them without knowing the page:
 ```
 
 `hasError()` covers the write that failed: for the user, an autosave that got a 500 is an edit not
-saved, though a non-idempotent write may have reached the server.
+saved, though a non-idempotent write may have reached the server. `beforeUnload` also asks when the
+tab closes or reloads, but [not every browser does](./API.md#mutation-scope): the guard is the
+reliable part.
 
 The guard is yours to write. Some variants:
 
@@ -261,10 +259,11 @@ The guard is yours to write. Some variants:
 
 ### A guard class, or a hook on the component
 
-`inject(MutationScope)` resolves the closest scope of the injector it runs in:
+`inject(MutationScope)` resolves the closest scope of the injector it runs in. A functional guard
+runs in the route's: it sees a scope in the route's `providers`, not one in the component's.
 
-- **A guard class** sees the scope of the injector that creates it. Provide it in the route's
-  `providers` next to the scope: a guard `providedIn: 'root'` would see the root scope, or none.
+- **A guard class** goes in the route's `providers` next to the scope: `providedIn: 'root'`, it would
+  see the root scope, or none.
 
   ```ts
   export class LeaveEditorGuard implements CanDeactivate<unknown> {
@@ -276,7 +275,7 @@ The guard is yours to write. Some variants:
   ```
 
 - **A hook on the component**, called by one generic guard, lets each page decide. It is the only
-  way to read a scope in the component's own `providers`, which a guard can't see:
+  way to read a scope in the component's own `providers`:
 
   ```ts
   @Component({ providers: [provideMutationScope()], … })
@@ -287,15 +286,6 @@ The guard is yours to write. Some variants:
 
   export const canLeave: CanDeactivateFn<{ canLeave(): boolean }> = (page) => page.canLeave();
   ```
-
-### Closing the tab, and the whole app
-
-`{ beforeUnload: true }` also covers closing or reloading the tab while a call is pending. Browsers
-show their own message, only once the user has interacted with the page, and mobile browsers may
-not ask at all: the route guard is the reliable part.
-
-A scope in the root `providers` aggregates the whole app, for a global "Saving…" indicator: nested
-scopes report their calls and errors to it.
 
 ## Choosing settings by HTTP method
 
@@ -344,9 +334,7 @@ readonly signUpForm = form(this.model, (path) => {
   required(path.password);
 });
 
-readonly signUp = mutation<SignUp, User>({
-  mutationFn: (dto, abortSignal) => this.api.signUp(dto, abortSignal),
-});
+readonly signUp = mutation((dto: SignUp, abortSignal) => this.api.signUp(dto, abortSignal));
 
 save(): void {
   void submit(this.signUpForm, async (f) => {
@@ -457,9 +445,7 @@ readonly saveSettings = rxMutation({
 ```ts
 import { httpMutation } from '@ngsignal/mutation/http';
 
-readonly createUser = httpMutation<CreateUserDto, User>({
-  request: (dto) => ({ method: 'POST', url: '/api/users', body: dto }),
-});
+readonly createUser = httpMutation<CreateUserDto, User>((dto) => ({ method: 'POST', url: '/api/users', body: dto }));
 ```
 
 A response without a body (a 204 on a DELETE) resolves with `null`, as with `httpResource()`:
@@ -475,10 +461,10 @@ pass values through the input to freeze them earlier.
 Its return type becomes the output type, so it pairs with a schema library:
 
 ```ts
-readonly createUser = httpMutation({
-  request: (dto: CreateUserDto) => ({ method: 'POST', url: '/api/users', body: dto }),
-  parse: (raw) => UserSchema.parse(raw), // value: Signal<User | undefined>
-});
+readonly createUser = httpMutation(
+  (dto: CreateUserDto) => ({ method: 'POST', url: '/api/users', body: dto }),
+  { parse: (raw) => UserSchema.parse(raw) }, // value: Signal<User | undefined>
+);
 ```
 
 If `parse` throws, the call fails with an `HttpMutationParseError` whose `cause` is the original
@@ -491,9 +477,10 @@ Like `httpResource()`, three variants read the body differently, e.g. for a writ
 generated file:
 
 ```ts
-readonly exportInvoice = httpMutation.blob<number>({
-  request: (id) => ({ method: 'POST', url: `/api/invoices/${id}/pdf` }),
-}); // value: Signal<Blob | undefined>
+readonly exportInvoice = httpMutation.blob<number>((id) => ({
+  method: 'POST',
+  url: `/api/invoices/${id}/pdf`,
+})); // value: Signal<Blob | undefined>
 ```
 
 | Variant                      | Body          | `parse`                                   |
@@ -506,8 +493,8 @@ readonly exportInvoice = httpMutation.blob<number>({
 ### Requests that must outlive the component
 
 Destroying the injection context cancels the requests in flight, so navigating away from a
-component cancels its writes. `keepalive: true` doesn't help: it only survives a page unload, and here the app itself
-cancels. For a write that must complete anyway (a "save on leave"), create the mutation in a
+component cancels its writes. `keepalive: true` doesn't help: it only survives a page unload, and
+here the app itself cancels. For a write that must complete anyway (a "save on leave"), create the mutation in a
 root service, or with `injector: inject(EnvironmentInjector)`.
 
 ### Upload progress
@@ -515,12 +502,10 @@ root service, or with `injector: inject(EnvironmentInjector)`.
 Set `reportProgress: true` to fill the upload and download progress signals:
 
 ```ts
-readonly uploadAvatar = httpMutation<File, User>({
-  request: (file) => {
-    const body = new FormData();
-    body.append('avatar', file);
-    return { method: 'POST', url: '/api/avatar', body, reportProgress: true };
-  },
+readonly uploadAvatar = httpMutation<File, User>((file) => {
+  const body = new FormData();
+  body.append('avatar', file);
+  return { method: 'POST', url: '/api/avatar', body, reportProgress: true };
 });
 ```
 

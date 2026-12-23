@@ -1,7 +1,10 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": {
-    "types": []
+    "types": [],
+    // `src/` isn't published: maps would point to nothing, and the emitted JavaScript is readable.
+    "sourceMap": false,
+    "declarationMap": false
   },
   "exclude": ["src/**/*.spec.ts", "src/testing", "dist"]
 }

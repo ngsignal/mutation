@@ -7,14 +7,12 @@ export interface CallRef {
   readonly order: number;
 }
 
-/** A call that settled: successful with its output, or failed. */
-export type SettledCall =
-  | {
-      readonly call: CallRef;
-      readonly ok: true;
-      readonly output: unknown;
-    }
-  | { readonly call: CallRef; readonly ok: false };
+/** How a call settled, unless it was aborted. */
+export type Outcome<TOutput, TError> =
+  | { readonly ok: true; readonly output: TOutput; readonly error?: undefined }
+  | { readonly ok: false; readonly error: TError; readonly output?: undefined };
+
+export type SettledCall = { readonly call: CallRef } & Outcome<unknown, unknown>;
 
 /** What a view hears of the calls of a mutation. A call aborted by `reset()` or destroy never settles. */
 export interface CallListener {
@@ -28,14 +26,29 @@ export interface CallListener {
   aborted(call: CallRef): void;
 }
 
-// Created on first use: `sideEffects: false` forbids module-level allocations.
-let listenersById: WeakMap<object, Set<CallListener>> | undefined;
-let pendingCallsById: WeakMap<object, () => readonly CallRef[]> | undefined;
+/** The calls of one mutation, for its views. */
+interface CallChannel {
+  readonly listeners: Set<CallListener>;
+  readonly pendingCalls: () => readonly CallRef[];
+}
 
-/** Called by `createMutation()`: how a view reads the calls behind its `pendingInputs` signal, `id`. */
-export function exposePendingCalls(id: object, read: () => readonly CallRef[]): void {
-  pendingCallsById ??= new WeakMap();
-  pendingCallsById.set(id, read);
+// Created on first use: `sideEffects: false` forbids module-level allocations.
+let channelsById: WeakMap<object, CallChannel> | undefined;
+
+/**
+ * Opens the channel of a mutation, identified by its `pendingInputs` signal: an adapter spreads the
+ * ref into a new object, the signal stays the same. What it returns tells every listener.
+ */
+export function openCallChannel(id: object, pendingCalls: () => readonly CallRef[]): CallListener {
+  const listeners = new Set<CallListener>();
+  channelsById ??= new WeakMap();
+  channelsById.set(id, { listeners, pendingCalls });
+  return {
+    sent: (call) => tellAll(listeners, (listener) => listener.sent(call)),
+    landed: (call) => tellAll(listeners, (listener) => listener.landed(call)),
+    settled: (settled) => tellAll(listeners, (listener) => listener.settled(settled)),
+    aborted: (call) => tellAll(listeners, (listener) => listener.aborted(call)),
+  };
 }
 
 /**
@@ -44,60 +57,29 @@ export function exposePendingCalls(id: object, read: () => readonly CallRef[]): 
  */
 export function pendingCallsOf(pendingInputs: Signal<readonly unknown[]>): readonly CallRef[] {
   const inputs = pendingInputs();
-  return pendingCallsById?.get(pendingInputs)?.() ?? inputs.map((input, order) => ({ input, order }));
+  return channelsById?.get(pendingInputs)?.pendingCalls() ?? inputs.map((input, order) => ({ input, order }));
 }
 
-/**
- * Listens to the calls of the mutation identified by `id`, its `pendingInputs` signal: an adapter
- * spreads the ref into a new object, the signal stays the same. Returns the function that stops it.
- */
+/** Listens to a mutation, unless it was implemented by hand. Returns the function that stops it. */
 export function onMutationCalls(id: object, listener: CallListener): () => void {
-  listenersById ??= new WeakMap();
-  let listeners = listenersById.get(id);
-  if (!listeners) {
-    listeners = new Set();
-    listenersById.set(id, listeners);
-  }
-  listeners.add(listener);
+  const listeners = channelsById?.get(id)?.listeners;
+  listeners?.add(listener);
   return () => {
-    listeners.delete(listener);
+    listeners?.delete(listener);
   };
 }
 
-/** Called by `createMutation()` when a call's `mutationFn` runs. */
-export function notifyMutationSent(id: object, call: CallRef): void {
-  notify(id, (listener) => listener.sent(call));
-}
-
-/** Called by `createMutation()` when a call's `mutationFn` resolves or rejects. */
-export function notifyMutationLanded(id: object, call: CallRef): void {
-  notify(id, (listener) => listener.landed(call));
-}
-
-/** Called by `createMutation()` for each call that settles without being aborted. */
-export function notifyMutationSettled(id: object, settled: SettledCall): void {
-  notify(id, (listener) => listener.settled(settled));
-}
-
-/** Called by `createMutation()` for each call aborted after its `mutationFn` ran. */
-export function notifyMutationAborted(id: object, call: CallRef): void {
-  notify(id, (listener) => listener.aborted(call));
-}
-
-function notify(id: object, tell: (listener: CallListener) => void): void {
-  const listeners = listenersById?.get(id);
-  if (listeners) {
-    // A copy: a listener registered by another one waits for the next call.
-    const errors: unknown[] = [];
-    for (const listener of Array.from(listeners)) {
-      try {
-        tell(listener);
-      } catch (error) {
-        errors.push(error);
-      }
+function tellAll(listeners: ReadonlySet<CallListener>, tell: (listener: CallListener) => void): void {
+  const errors: unknown[] = [];
+  // A copy: a listener registered by another one waits for the next call.
+  for (const listener of Array.from(listeners)) {
+    try {
+      tell(listener);
+    } catch (error) {
+      errors.push(error);
     }
-    // Report through the mutation's ErrorHandler after every view has heard the event.
-    if (errors.length > 1) throw new AggregateError(errors, 'Multiple mutation listeners failed');
-    if (errors.length === 1) throw errors[0];
   }
+  // Report through the mutation's ErrorHandler after every view has heard the event.
+  if (errors.length > 1) throw new AggregateError(errors, 'Multiple mutation listeners failed');
+  if (errors.length === 1) throw errors[0];
 }

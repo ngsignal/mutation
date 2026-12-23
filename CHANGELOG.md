@@ -1,11 +1,7 @@
 # Changelog
 
-## Unreleased
+## 0.13.0
 
-- Package: no more source maps, which pointed to files missing from the package. It is a third
-  smaller.
-- Fix: a pending `whenSettled()` also waits for the writes started by mutation callbacks, or chained
-  with `await` after a call. It resolves a task after the last call settles.
 - **Breaking:** the `@angular/core` and `@angular/common` peers need Angular 21.2 or later (was
   21.0), for `resourceFromSnapshots()`.
 - Feature (experimental): `predictedResource(source, { key: 'id', mutations })` returns a
@@ -15,10 +11,14 @@
   The key is a field, a tuple of fields for a composite key, or a function, for a list as for an
   object: a call made before the params changed never lands in another entity. See
   [the API](./docs/API.md#predicted-resource) and [Optimistic updates](./docs/RECIPES.md#optimistic-updates).
+- Fix: a pending `whenSettled()` also waits for the writes started by mutation callbacks, or chained
+  with `await` after a call. It resolves a task after the last call settles.
 - Fix: synchronous cancellation rejects `mutate()` and stops synchronous RxJS producers immediately.
 - Fix: `debugName` also names the signals `httpMutation()` adds (`save.statusCode`, …).
 - Fix: a `debounce` over 2³¹ - 1 ms throws a `RangeError` when the mutation is created: `setTimeout()`
   took it for no delay, and the call was sent at once.
+- Package: no more source maps, which pointed to files missing from the package. It is a third
+  smaller.
 
 ## 0.12.0
 

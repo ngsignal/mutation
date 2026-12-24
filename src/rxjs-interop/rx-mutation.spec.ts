@@ -105,6 +105,60 @@ describe('lifecycle', () => {
     expectTypeOf(m.mutate).toBeCallableWith();
   });});
 
+describe('rxMutation(fn, options?)', () => {
+  interface User {
+    id: number;
+    name: string;
+  }
+
+  it('takes the function alone, and infers the input and the output from it', async () => {
+    const m = TestBed.runInInjectionContext(() => rxMutation((name: string) => of<User>({ id: 1, name })));
+
+    expectTypeOf(m).toEqualTypeOf<MutationRef<string, User>>();
+    await expect(m.mutate('Ada')).resolves.toEqual({ id: 1, name: 'Ada' });
+    expect(m.value()).toEqual({ id: 1, name: 'Ada' });
+  });
+
+  it('infers a void input from a function without parameters', () => {
+    const m = TestBed.runInInjectionContext(() => rxMutation(() => of('done')));
+
+    expectTypeOf(m).toEqualTypeOf<MutationRef<void, string>>();
+    expectTypeOf(m.mutate).toBeCallableWith();
+  });
+
+  it('takes the other options second, typed from the function', async () => {
+    const onSuccess = vi.fn();
+    const m = rxMutation((name: string) => of<User>({ id: 1, name }), {
+      injector: TestBed.inject(EnvironmentInjector),
+      concurrency: 'drop',
+      onSuccess: (user, name) => {
+        expectTypeOf(user).toEqualTypeOf<User>();
+        expectTypeOf(name).toEqualTypeOf<string>();
+        onSuccess(user, name);
+      },
+    });
+
+    const first = m.mutate('Ada');
+    await expect(m.mutate('Bob')).rejects.toMatchObject({ message: 'Dropped' });
+    await first;
+
+    expect(onSuccess.mock.calls).toEqual([[{ id: 1, name: 'Ada' }, 'Ada']]);
+  });
+
+  it('throws, naming rxMutation, outside an injection context', () => {
+    expect(() => rxMutation(() => of('x'))).toThrow(/rxMutation/);
+  });
+
+  it('refuses a second mutationFn in the options', async () => {
+    const m = TestBed.runInInjectionContext(() =>
+      // @ts-expect-error the function comes first
+      rxMutation(() => of('first'), { mutationFn: () => of('second') }),
+    );
+
+    await expect(m.mutate()).resolves.toBe('first');
+  });
+});
+
 describe('cleanup', () => {
   it('unsubscribes after a normal resolve, not just on abort', async () => {
     const subject = new Subject<string>();

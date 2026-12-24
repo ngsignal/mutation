@@ -421,9 +421,7 @@ options as `mutation()`.
 ```ts
 import { rxMutation } from '@ngsignal/mutation/rxjs-interop';
 
-readonly createUser = rxMutation<CreateUserDto, User>({
-  mutationFn: (dto) => this.userService.create(dto),
-});
+readonly createUser = rxMutation((dto: CreateUserDto) => this.userService.create(dto));
 ```
 
 The call resolves with the last value once the Observable completes. If it may never complete,
@@ -432,9 +430,9 @@ add a timeout, or it stays pending until a reset:
 ```ts
 import { timeout } from 'rxjs/operators';
 
-readonly saveSettings = rxMutation({
-  mutationFn: (settings: Settings) => this.settingsFacade.save(settings).pipe(timeout(10_000)),
-});
+readonly saveSettings = rxMutation((settings: Settings) =>
+  this.settingsFacade.save(settings).pipe(timeout(10_000)),
+);
 ```
 
 ### Describing an HTTP request

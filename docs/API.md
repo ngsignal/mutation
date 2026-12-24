@@ -329,9 +329,9 @@ For Observables, two variants mirror Angular's split between its RxJS and HTTP r
 | `rxResource`    | **`rxMutation`**   | `@ngsignal/mutation/rxjs-interop` | any Observable, e.g. an existing service: `(dto) => this.users.create(dto)` |
 | `httpResource`  | **`httpMutation`** | `@ngsignal/mutation/http`         | a request description: `(dto) => ({ method: 'POST', url, body: dto })` |
 
-Like `mutation()`, `httpMutation()` and its `.text()`, `.blob()` and `.arrayBuffer()` take the request
-description first and the other options second, or one object with `request`. `rxMutation()` only
-takes an object, with `mutationFn`.
+Like `mutation()`, both take what you provide first and the other options second, or one object with
+`mutationFn` (`request` for `httpMutation()`). So do `httpMutation.text()`, `.blob()` and
+`.arrayBuffer()`.
 
 They live in secondary entry points, so the main entry never loads RxJS or Angular's HTTP client.
 They need RxJS 6.5+ or 7 and, for the HTTP variant, `@angular/common`: both are optional peer

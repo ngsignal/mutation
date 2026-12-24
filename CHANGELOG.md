@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Feature: `rxMutation(mutationFn, options?)`, like `mutation()` and `httpMutation()`.
 - Fix: destroying the injection context while a call is in flight brings the state back to idle, like
   `reset()`. `status()` used to stay `'pending'` with `isPending()` false.
 

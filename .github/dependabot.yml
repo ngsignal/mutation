@@ -21,13 +21,23 @@ updates:
           - "*"
 
   # Keeps the demo on main on the latest release for local runs (the deployed demo is pinned by
-  # the Demo release workflow). It only follows the library's own releases, which need no cooldown.
+  # the Demo release workflow). The library's own releases need no cooldown. Angular is followed
+  # too: @angular/build pins the exact versions of vite and semver.
   - package-ecosystem: npm
     directory: /examples/demo
     schedule:
       interval: daily
+    cooldown:
+      default-days: 7
+      exclude:
+        - "@ngsignal/mutation"
     allow:
       - dependency-name: "@ngsignal/mutation"
+      - dependency-name: "@angular/*"
+    groups:
+      angular:
+        patterns:
+          - "@angular/*"
 
   - package-ecosystem: github-actions
     directory: /

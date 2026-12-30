@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, Injector, OnInit, inject, input } from '@angular/core';
 import { MutationRef, mutation } from '@ngsignal/mutation';
 import { ActivityLog } from '../../shared/activity-log';
-import { createFakeDocumentServer } from '../../shared/fake-api';
+import { Draft, createFakeDocumentServer } from '../../shared/fake-api';
 
 @Component({
   selector: 'app-autosave-demo',
@@ -14,16 +14,21 @@ export class AutosaveDemo implements OnInit {
   readonly debounce = input.required<number>();
   protected readonly server = createFakeDocumentServer();
   private readonly injector = inject(Injector);
-  protected save!: MutationRef<string, void>;
+  protected save!: MutationRef<Draft, void>;
 
   ngOnInit(): void {
     // #region code
-    // Each call carries the whole document, so a replaced call loses nothing.
+    // Each call carries the whole document, so a replaced call loses nothing. With the key, editing
+    // one document never replaces the waiting save of the other.
     // `debounce: 0` is plain 'queue-latest'. The mutation reads it once, when created.
-    this.save = mutation<string, void>(
-      (content, abortSignal) => this.server.save({ docId: 'A', content }, abortSignal),
+    this.save = mutation<Draft, void>(
+      (draft, abortSignal) => this.server.save(draft, abortSignal),
       {
-        concurrency: { mode: 'queue-latest', debounce: this.debounce() },
+        concurrency: {
+          mode: 'queue-latest',
+          debounce: this.debounce(),
+          key: (draft) => draft.docId,
+        },
         injector: this.injector,
       },
     );

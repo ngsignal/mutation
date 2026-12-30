@@ -33,7 +33,7 @@ export function createConcurrencyGate<TInput>(
       return { admit: () => true, run: (task) => task() };
     default:
       if ('mode' in concurrency) {
-        return createQueueLatestGate(concurrency.debounce);
+        return createQueueLatestGate(concurrency.debounce, concurrency.key);
       }
       return 'key' in concurrency
         ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
@@ -55,17 +55,23 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
 /** The longest delay `setTimeout()` takes, about 24.8 days: it runs at once past it. */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** `'queue-latest'` and `{ mode: 'queue-latest', debounce }`: a queue of its own with a single waiting slot. */
-function createQueueLatestGate<TInput>(debounce = 0): ConcurrencyGate<TInput> {
+/** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key. */
+function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unknown = noKey): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
-  return singleWaitingSlot(createQueueGate(createWriteQueue(), noKey), debounce);
+  return singleWaitingSlot(createQueueGate(createWriteQueue(), key), debounce, key);
+}
+
+/** The calls of one key that haven't settled yet, and the one that waits its turn. */
+interface Line<TInput> {
+  length: number;
+  waiting: GateCall<TInput> | undefined;
 }
 
 /**
- * Decorates a gate with a single waiting slot. A call that would wait takes the slot and replaces
+ * Decorates a gate with a single waiting slot per key. A call that would wait takes the slot and replaces
  * the call holding it, which rejects with `'Replaced'` and never runs; a call leaves the slot once
  * sent, so the head of the line is never replaced.
  *
@@ -73,24 +79,31 @@ function createQueueLatestGate<TInput>(debounce = 0): ConcurrencyGate<TInput> {
  * the slot during its delay even when nothing is in flight, so a newer call can replace it. The
  * delay and the slot can't be split into two decorators: the delay decides how long a call waits.
  */
-function singleWaitingSlot<TInput>(gate: ConcurrencyGate<TInput>, debounce: number): ConcurrencyGate<TInput> {
-  let inLine = 0;
-  let waiting: GateCall<TInput> | undefined;
+function singleWaitingSlot<TInput>(
+  gate: ConcurrencyGate<TInput>,
+  debounce: number,
+  key: (input: TInput) => unknown,
+): ConcurrencyGate<TInput> {
+  // A line is forgotten once empty: a key never outlives its calls.
+  const lines = new Map<unknown, Line<TInput>>();
   return {
     admit: gate.admit,
     run(task, call) {
+      const lineKey = key(call.input);
+      const line = lines.get(lineKey) ?? { length: 0, waiting: undefined };
+      lines.set(lineKey, line);
       const stopWaiting = () => {
-        if (waiting === call) {
-          waiting = undefined;
+        if (line.waiting === call) {
+          line.waiting = undefined;
         }
       };
-      if (inLine > 0 || debounce > 0) {
-        waiting?.abort(neverSentError('Replaced'));
-        waiting = call;
+      if (line.length > 0 || debounce > 0) {
+        line.waiting?.abort(neverSentError('Replaced'));
+        line.waiting = call;
         // A call aborted by reset() or destroy stops waiting: don't keep its input.
         call.abortSignal.addEventListener('abort', stopWaiting, { once: true });
       }
-      inLine++;
+      line.length++;
       const send = () => {
         stopWaiting();
         return task();
@@ -99,7 +112,10 @@ function singleWaitingSlot<TInput>(gate: ConcurrencyGate<TInput>, debounce: numb
       const turn = gate.run(debounce > 0 ? startDelay(debounce, call.abortSignal, send) : send, call);
       // Registered before mutation() awaits `turn`, so the line is shorter when its caller resumes.
       const leaveLine = () => {
-        inLine--;
+        line.length--;
+        if (line.length === 0) {
+          lines.delete(lineKey);
+        }
       };
       turn.then(leaveLine, leaveLine);
       return turn;

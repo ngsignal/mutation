@@ -41,7 +41,7 @@ argument.
 | `onSuccess?`  | `(output: TOutput, input: TInput, context: MutationCallbackContext) => void`   |
 | `onError?`    | `(error: TError, input: TInput, context: MutationCallbackContext) => void`     |
 | `onSettled?`  | `(output: TOutput \| undefined, error: TError \| undefined, input: TInput, context: MutationCallbackContext) => void` |
-| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'queue-latest', debounce? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
+| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'queue-latest', debounce?, key? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
 | `injector?`   | `Injector`: creates the mutation outside an injection context (e.g. factory functions) |
 | `debugName?`  | `string`: names the state signals in Angular DevTools (`'save'` → `save.status`), the HTTP ones included |
 
@@ -160,6 +160,7 @@ What happens to a second call while one is still in flight:
 | `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must leave in order (reordering a list) |
 | `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
 | `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
+| `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |

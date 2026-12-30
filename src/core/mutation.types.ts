@@ -21,7 +21,7 @@ export interface KeyedMutationQueue<TInput> {
 }
 
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
-export interface QueueLatestConcurrency {
+export interface QueueLatestConcurrency<TInput = unknown> {
   readonly mode: 'queue-latest';
   /**
    * Milliseconds a call waits after its `mutate()` before it is sent, e.g. to save once typing
@@ -30,6 +30,11 @@ export interface QueueLatestConcurrency {
    * most `setTimeout()` takes: anything else throws a `RangeError` when the mutation is created.
    */
   readonly debounce?: number;
+  /**
+   * The key of a call, e.g. the id of the document it saves: a call only replaces, and only waits
+   * for, the calls of its own key. Without it, a call replaces the waiting one whatever it saves.
+   */
+  readonly key?: (input: TInput) => string | number;
 }
 
 /** Last argument of `onSuccess`, `onError` and `onSettled`. */
@@ -77,7 +82,8 @@ export interface MutationOptions<
    * a call made while one is in flight rejects at once (`'Dropped'`). `'queue-latest'`: `'queue'`
    * with one waiting call at most; a newer call replaces it (`'Replaced'`, never sent). Only for
    * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
-   * same, each call waiting `debounce` ms after its `mutate()` before it is sent.
+   * same, each call waiting `debounce` ms after its `mutate()` before it is sent. Add a `key` when
+   * the mutation saves several documents: each one then has its own waiting call.
    *
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
    * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
@@ -88,7 +94,7 @@ export interface MutationOptions<
     | 'queue'
     | 'queue-latest'
     | 'drop'
-    | QueueLatestConcurrency
+    | QueueLatestConcurrency<TInput>
     | MutationQueue
     | KeyedMutationQueue<TInput>;
   /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */

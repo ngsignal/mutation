@@ -224,7 +224,9 @@ readonly save = httpMutation<Doc, Doc>(
 - Send the whole document: a replaced call is never sent, so a delta would be lost.
 - Don't roll back a replaced call, even though `wasNeverSent()` is true: the newer call carries a
   more recent state.
-- No shared queue or key: use one mutation per document (a keyed queue sends every version).
+- Give a `key` to a mutation that saves several documents, or saving one replaces the waiting save of
+  another, never sent.
+- No shared queue: a delete isn't ordered with the saves still waiting.
 - A save that timed out can still land after the next one: see [late writes](#late-writes).
 
 While nothing is in flight, each call is sent at once: someone typing slowly sends one save per
@@ -238,6 +240,19 @@ Each call waits 500 ms after its `mutate()`, and a newer call replaces it meanwh
 overlaps the save in flight: a call leaves once both are over. Prefer it to a debounce before
 `mutate()` (`debounceTime()`): the call is pending from the first keystroke, so `isPending()`, a
 [leave-the-page guard](#leaving-a-page-while-writes-are-pending) and SSR see the edit not saved yet.
+
+One mutation can save every row of a list, each row with its own delay and its own waiting call:
+
+```ts
+readonly save = httpMutation<Doc, Doc>(
+  (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc }),
+  { concurrency: { mode: 'queue-latest', debounce: 500, key: (doc) => doc.id } },
+);
+```
+
+The signals follow the latest call, whichever the row: read `pendingInputs()` for the rows being saved,
+and `onError` for the one that failed. Listed in a
+[`predictedResource()`](#optimistic-updates), each response is written with no reload.
 
 Leaving the page loses the last edit: the call still waiting is never sent. Ask first with the guard,
 or create the mutation [in a root service](#requests-that-must-outlive-the-component), which sends it

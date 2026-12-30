@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.0
 
 - Feature: `rxMutation(mutationFn, options?)`, like `mutation()` and `httpMutation()`.
 - Fix: destroying the injection context while a call is in flight brings the state back to idle, like

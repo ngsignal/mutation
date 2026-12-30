@@ -30,7 +30,7 @@ export interface Change {
   readonly apply: (value: unknown, input: unknown, key: KeyOf) => unknown;
   /**
    * Writes a successful call into the value, from its output, or its input for `remove()`. Returns
-   * `undefined` when the output reaches nothing there, e.g. an `update()` response without its key.
+   * `undefined` when the output reaches nothing there, e.g. a response without its key.
    */
   readonly commit: (value: unknown, call: { readonly input: unknown; readonly output: unknown }, key: KeyOf) => unknown;
 }
@@ -129,6 +129,9 @@ export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMu
       }
       const list = value as readonly unknown[];
       const outputKey = key(output);
+      if (outputKey === undefined) {
+        return undefined;
+      }
       return hasKey(list, outputKey, key) ? list.map((row) => (key(row) === outputKey ? output : row)) : [...list, output];
     },
   });

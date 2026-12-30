@@ -137,7 +137,12 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     try {
       callback();
     } catch (callbackError) {
-      errorHandler?.handleError(callbackError);
+      try {
+        errorHandler?.handleError(callbackError);
+      } catch (handlerError) {
+        // A handler that rethrows: `mutate()` must still settle as the write did.
+        console.error(handlerError);
+      }
     }
   }
 

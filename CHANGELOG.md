@@ -7,6 +7,10 @@
   says: the id a POST created, or the last `ETag`.
 - Fix: the request description of `httpMutation()` can read the previous response, e.g. the `ETag` in
   `headers()`, which was already cleared.
+- Fix: `predictedResource()` reloads for an `insert()` response without its key, as documented, instead
+  of adding it to the list as is.
+- Fix: an `ErrorHandler` that throws no longer rejects `mutate()` after a successful write, nor skips
+  `onSettled`: what it throws goes to the console.
 
 ## 0.14.0
 

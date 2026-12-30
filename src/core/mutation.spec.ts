@@ -218,6 +218,31 @@ describe('callback exceptions', () => {
     expect(onError).not.toHaveBeenCalled();
     expect(handleError).toHaveBeenCalledExactlyOnceWith(callbackError);
   });
+
+  it('keeps the outcome and still runs onSettled when ErrorHandler throws too', async () => {
+    const rethrown = new Error('rethrown');
+    vi.spyOn(TestBed.inject(ErrorHandler), 'handleError').mockImplementation(() => {
+      throw rethrown;
+    });
+    const logError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const failure = new Error('boom');
+    const onSettled = vi.fn();
+    const throwing = () => {
+      throw new Error('callback failed');
+    };
+    const m = createMutation<boolean, string>({
+      mutationFn: (ok) => (ok ? Promise.resolve('ok') : Promise.reject(failure)),
+      onSuccess: throwing,
+      onError: throwing,
+      onSettled,
+    });
+
+    await expect(m.mutate(true)).resolves.toBe('ok');
+    await expect(m.mutate(false)).rejects.toBe(failure);
+
+    expect(onSettled).toHaveBeenCalledTimes(2);
+    expect(logError.mock.calls).toEqual([[rethrown], [rethrown]]);
+  });
 });
 
 describe('input', () => {

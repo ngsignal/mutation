@@ -41,10 +41,10 @@ export class SaveDemo {
   // rxMutation(): the same behavior.
   protected readonly mutationServer = createFakeProfileServer();
   // #region code
-  protected readonly saveProfile = rxMutation<string, Profile, ApiError>({
-    concurrency: 'drop',
-    mutationFn: (name) => this.mutationServer.saveProfile(name),
-  });
+  protected readonly saveProfile = rxMutation<string, Profile, ApiError>(
+    (name) => this.mutationServer.saveProfile(name),
+    { concurrency: 'drop' },
+  );
   // #endregion
 
   protected submit(name: string): void {

@@ -20,8 +20,8 @@ export class RxMutationPage {
   private readonly http = inject(HttpClient);
 
   // #region code
-  protected readonly createUser = rxMutation<string, User, HttpErrorResponse>({
-    mutationFn: (name) => this.http.post<User>('/api/users', { name }),
-  });
+  protected readonly createUser = rxMutation<string, User, HttpErrorResponse>((name) =>
+    this.http.post<User>('/api/users', { name }),
+  );
   // #endregion
 }

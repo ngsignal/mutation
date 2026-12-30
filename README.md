@@ -95,6 +95,27 @@ readonly save = mutation((draft: Draft, abortSignal) => this.api.save(draft, abo
 });
 ```
 
+### Optimistic updates, nothing to roll back
+
+`predictedResource()` (experimental) shows the pending calls over a `resource()`: a rename shows at
+once, a deleted row hides. Once a call succeeds, the server's response is written into the resource.
+A failed one leaves the view, and the resource reloads. See
+[the recipe](./docs/RECIPES.md#optimistic-updates).
+
+```ts
+import { mutation, predictedResource, remove, update } from '@ngsignal/mutation';
+
+readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
+readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
+
+private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
+
+readonly users = predictedResource(this.source, {
+  key: 'id',
+  mutations: [update(this.renameUser), remove(this.deleteUser)],
+});
+```
+
 ### HttpClient, with progress
 
 `httpMutation()` takes a request description, like `httpResource()`, and exposes the status
@@ -121,8 +142,6 @@ readonly uploadAvatar = httpMutation<File, User>((file) => ({
 
 - **Per-row pending state**: `pendingInputs()` lists the inputs of every call in flight, so one
   mutation can drive a whole list.
-- **Predicted resource** (experimental): `predictedResource(this.source, { key: 'id', mutations: [update(rename), remove(del)] })`
-  shows the pending calls over a resource, then writes the server's response into it.
 - **Safe rollbacks**: `reset()` or destroy aborts the calls in flight, and `wasNeverSent(error)`
   tells whether a write may have reached the server.
 - **Leave-page guard**: `provideMutationScope()` in a route's providers, and

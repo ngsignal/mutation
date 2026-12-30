@@ -96,10 +96,11 @@ export function createFakeUserServer() {
 
     renameUser: (user: User, abortSignal: AbortSignal): Promise<User> =>
       requests.track(`renameUser("${user.name}")`, abortSignal, async () => {
+        // The delay first: refused at once, the empty name would never render, nor the old one after it.
+        await delay(undefined, 2000, abortSignal);
         if (user.name.trim().length === 0) {
           throw new ApiError('invalid-name', 'Name must not be empty');
         }
-        await delay(undefined, 2000, abortSignal);
         users = users.map((u) => (u.id === user.id ? user : u));
         return user;
       }),

@@ -55,19 +55,17 @@
   @if (panelOpen()) {
     <!-- #region create -->
     <form class="card" (submit)="$event.preventDefault(); createUser.mutate(nameInput.value)">
-    <!-- #endregion -->
       <input
         #nameInput
         type="text"
         aria-label="New user name"
         placeholder="New user name (empty fails validation)"
       />
-      <!-- #region create -->
       <button type="submit" [disabled]="createUser.isPending()">
         {{ createUser.isPending() ? 'Adding…' : 'Add' }}
       </button>
     </form>
-      <!-- #endregion -->
+    <!-- #endregion -->
   } @else {
     <div class="actions">
       <button type="button" (click)="panelOpen.set(true)">Add user</button>

@@ -20,9 +20,9 @@ export class StatePage {
 
   // #region create
   // TError types error() and onError; mutation() does not check it at runtime.
-  protected readonly createUser = mutation<string, User, ApiError>({
-    mutationFn: (name, abortSignal) => this.server.createUser(name, abortSignal),
-  });
+  protected readonly createUser = mutation<string, User, ApiError>((name, abortSignal) =>
+    this.server.createUser(name, abortSignal),
+  );
   // #endregion
 
   protected readonly lastCreatedName = computed(() =>

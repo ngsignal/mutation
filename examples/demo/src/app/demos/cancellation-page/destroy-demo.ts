@@ -26,11 +26,13 @@ export class DestroyDemo {
   protected readonly destroyed = signal(false);
 
   // #region code
-  protected readonly createUser = mutation<string, User, Error>({
-    injector: this.childInjector,
-    mutationFn: (name, abortSignal) => this.server.createUser(name, abortSignal),
-    onSuccess: (user) => this.log.add(`onSuccess("${user.name}")`),
-  });
+  protected readonly createUser = mutation<string, User, Error>(
+    (name, abortSignal) => this.server.createUser(name, abortSignal),
+    {
+      injector: this.childInjector,
+      onSuccess: (user) => this.log.add(`onSuccess("${user.name}")`),
+    },
+  );
   // #endregion
 
   constructor() {

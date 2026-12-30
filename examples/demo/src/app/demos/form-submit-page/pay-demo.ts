@@ -12,15 +12,15 @@ export class PayDemo {
   protected readonly droppingServer = createFakePaymentServer();
   protected readonly clicks = signal(0);
 
-  protected readonly payDefault = mutation<void, void>({
-    mutationFn: (_input, abortSignal) => this.defaultServer.charge(abortSignal),
-  });
+  protected readonly payDefault = mutation<void, void>((_input, abortSignal) =>
+    this.defaultServer.charge(abortSignal),
+  );
 
   // #region code
-  protected readonly payDropping = mutation<void, void>({
-    concurrency: 'drop',
-    mutationFn: (_input, abortSignal) => this.droppingServer.charge(abortSignal),
-  });
+  protected readonly payDropping = mutation<void, void>(
+    (_input, abortSignal) => this.droppingServer.charge(abortSignal),
+    { concurrency: 'drop' },
+  );
   // #endregion
 
   protected pay(): void {

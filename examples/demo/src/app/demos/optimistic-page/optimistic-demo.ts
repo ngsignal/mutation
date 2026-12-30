@@ -16,13 +16,15 @@ export class OptimisticDemo {
   // One queue per user: a call leaves once the previous one on that user answered.
   private readonly writes = mutationQueue();
 
-  protected readonly deleteUser = mutation<User, void, Error>((user, abortSignal) => this.server.deleteUser(user, abortSignal), {
-    concurrency: { queue: this.writes, key: (user) => user.id },
-  });
+  protected readonly deleteUser = mutation<User, void, Error>(
+    (user, abortSignal) => this.server.deleteUser(user, abortSignal),
+    { concurrency: { queue: this.writes, key: (user) => user.id } },
+  );
 
-  protected readonly renameUser = mutation<User, User, Error>((user, abortSignal) => this.server.renameUser(user, abortSignal), {
-    concurrency: { queue: this.writes, key: (user) => user.id },
-  });
+  protected readonly renameUser = mutation<User, User, Error>(
+    (user, abortSignal) => this.server.renameUser(user, abortSignal),
+    { concurrency: { queue: this.writes, key: (user) => user.id } },
+  );
 
   private readonly source = resource({
     loader: ({ abortSignal }) => this.server.fetchUsers(abortSignal),

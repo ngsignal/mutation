@@ -14,10 +14,10 @@ export class QueuedResetDemo {
   protected readonly log = createActivityLog();
 
   // #region code
-  protected readonly createUser = mutation<string, User, Error>({
-    concurrency: 'queue',
-    mutationFn: (name, abortSignal) => this.server.createUser(name, abortSignal),
-  });
+  protected readonly createUser = mutation<string, User, Error>(
+    (name, abortSignal) => this.server.createUser(name, abortSignal),
+    { concurrency: 'queue' },
+  );
   // #endregion
 
   // #region code
@@ -26,7 +26,9 @@ export class QueuedResetDemo {
       this.createUser
         .mutate(name)
         .catch((error: Error) =>
-          this.log.add(`mutate("${name}") rejected: '${error.message}', wasNeverSent: ${wasNeverSent(error)}`),
+          this.log.add(
+            `mutate("${name}") rejected: '${error.message}', wasNeverSent: ${wasNeverSent(error)}`,
+          ),
         );
     }
   }

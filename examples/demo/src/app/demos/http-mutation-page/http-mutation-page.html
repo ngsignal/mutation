@@ -1,6 +1,6 @@
 <p class="pitch">
   <code>httpMutation()</code>, from <code>&#64;ngsignal/mutation/http</code>, is the counterpart of
-  <code>httpResource()</code>: <code>request</code> returns a request description
+  <code>httpResource()</code>: give it a function returning a request description
   (<code>{{ '{' }} method, url, body {{ '}' }}</code>) and the library sends it through
   <code>HttpClient</code>. That's why it also exposes <code>statusCode</code>,
   <code>headers</code>, <code>uploadProgress</code> and <code>downloadProgress</code>. A fake

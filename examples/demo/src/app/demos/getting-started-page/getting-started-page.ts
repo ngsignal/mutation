@@ -23,16 +23,20 @@ export class GettingStartedPage {
 
   // Side effects declared with the mutation.
   // #region create
-  protected readonly createUser = mutation<string, User, Error>({
-    mutationFn: (name, abortSignal) => this.server.createUser(name, abortSignal),
-    onSuccess: (user) => this.users.update((current) => [...current, user]),
-    onSettled: () => this.panelOpen.set(false),
-  });
+  protected readonly createUser = mutation<string, User, Error>(
+    (name, abortSignal) => this.server.createUser(name, abortSignal),
+    {
+      onSuccess: (user) => this.users.update((current) => [...current, user]),
+      onSettled: () => this.panelOpen.set(false),
+    },
+  );
   // #endregion
 
   // No callbacks: the call site awaits mutate().
   // #region delete
-  protected readonly deleteUser = mutation<User, void, Error>((user, abortSignal) => this.server.deleteUser(user, abortSignal));
+  protected readonly deleteUser = mutation<User, void, Error>((user, abortSignal) =>
+    this.server.deleteUser(user, abortSignal),
+  );
   // #endregion
 
   // #region delete

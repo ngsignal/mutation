@@ -1,22 +1,5 @@
 import { Routes } from '@angular/router';
-import { CancellationPage } from './demos/cancellation-page/cancellation-page';
-import { AutosavePage } from './demos/autosave-page/autosave-page';
-import { ConcurrentPage } from './demos/concurrent-page/concurrent-page';
-import { FormSubmitPage } from './demos/form-submit-page/form-submit-page';
-import { GettingStartedPage } from './demos/getting-started-page/getting-started-page';
-import { HttpMutationPage } from './demos/http-mutation-page/http-mutation-page';
-import { HttpResponsesPage } from './demos/http-responses-page/http-responses-page';
 import { leavingPageRoute } from './demos/leaving-page/leave-guard';
-import { LeavingPage } from './demos/leaving-page/leaving-page';
-import { ListsPage } from './demos/lists-page/lists-page';
-import { NotFoundPage } from './demos/not-found-page/not-found-page';
-import { OptimisticPage } from './demos/optimistic-page/optimistic-page';
-import { RefreshPage } from './demos/refresh-page/refresh-page';
-import { RenameThenDeletePage } from './demos/rename-then-delete-page/rename-then-delete-page';
-import { RxMutationPage } from './demos/rx-mutation-page/rx-mutation-page';
-import { SavePerDocumentPage } from './demos/save-per-document-page/save-per-document-page';
-import { StatePage } from './demos/state-page/state-page';
-import { WithoutMutationPage } from './demos/without-mutation-page/without-mutation-page';
 
 /**
  * `title` is the page's heading; `data.description` its meta description, shown by search
@@ -25,7 +8,8 @@ import { WithoutMutationPage } from './demos/without-mutation-page/without-mutat
 export const routes: Routes = [
   {
     path: '',
-    component: GettingStartedPage,
+    loadComponent: () =>
+      import('./demos/getting-started-page/getting-started-page').then((m) => m.GettingStartedPage),
     title: 'Getting started',
     data: {
       seoTitle: '@ngsignal/mutation: Signal-based mutations for Angular · Interactive demo',
@@ -35,7 +19,10 @@ export const routes: Routes = [
   },
   {
     path: 'manual',
-    component: WithoutMutationPage,
+    loadComponent: () =>
+      import('./demos/without-mutation-page/without-mutation-page').then(
+        (m) => m.WithoutMutationPage,
+      ),
     title: 'Without mutation()',
     data: {
       description:
@@ -44,7 +31,8 @@ export const routes: Routes = [
   },
   {
     path: 'concurrent',
-    component: ConcurrentPage,
+    loadComponent: () =>
+      import('./demos/concurrent-page/concurrent-page').then((m) => m.ConcurrentPage),
     title: 'Concurrent calls',
     data: {
       description:
@@ -53,7 +41,7 @@ export const routes: Routes = [
   },
   {
     path: 'state',
-    component: StatePage,
+    loadComponent: () => import('./demos/state-page/state-page').then((m) => m.StatePage),
     title: 'Reading state',
     data: {
       description:
@@ -64,7 +52,8 @@ export const routes: Routes = [
   { path: 'concurrency', redirectTo: 'concurrent' },
   {
     path: 'cancellation',
-    component: CancellationPage,
+    loadComponent: () =>
+      import('./demos/cancellation-page/cancellation-page').then((m) => m.CancellationPage),
     title: 'Cancellation and reset()',
     data: {
       description:
@@ -75,7 +64,8 @@ export const routes: Routes = [
   { path: 'resource', redirectTo: 'optimistic' },
   {
     path: 'form-submit',
-    component: FormSubmitPage,
+    loadComponent: () =>
+      import('./demos/form-submit-page/form-submit-page').then((m) => m.FormSubmitPage),
     title: 'Form submit',
     data: {
       description:
@@ -84,7 +74,7 @@ export const routes: Routes = [
   },
   {
     path: 'lists',
-    component: ListsPage,
+    loadComponent: () => import('./demos/lists-page/lists-page').then((m) => m.ListsPage),
     title: 'Lists and bulk actions',
     data: {
       description:
@@ -93,7 +83,7 @@ export const routes: Routes = [
   },
   {
     path: 'autosave',
-    component: AutosavePage,
+    loadComponent: () => import('./demos/autosave-page/autosave-page').then((m) => m.AutosavePage),
     title: 'Autosave',
     data: {
       description:
@@ -102,7 +92,7 @@ export const routes: Routes = [
   },
   {
     path: 'leaving-a-page',
-    component: LeavingPage,
+    loadComponent: () => import('./demos/leaving-page/leaving-page').then((m) => m.LeavingPage),
     title: 'Leaving a page',
     data: {
       description:
@@ -112,7 +102,10 @@ export const routes: Routes = [
   },
   {
     path: 'rename-then-delete',
-    component: RenameThenDeletePage,
+    loadComponent: () =>
+      import('./demos/rename-then-delete-page/rename-then-delete-page').then(
+        (m) => m.RenameThenDeletePage,
+      ),
     title: 'Rename, then delete',
     data: {
       description:
@@ -121,7 +114,10 @@ export const routes: Routes = [
   },
   {
     path: 'save-per-document',
-    component: SavePerDocumentPage,
+    loadComponent: () =>
+      import('./demos/save-per-document-page/save-per-document-page').then(
+        (m) => m.SavePerDocumentPage,
+      ),
     title: 'Save per document',
     data: {
       description:
@@ -130,7 +126,7 @@ export const routes: Routes = [
   },
   {
     path: 'refresh',
-    component: RefreshPage,
+    loadComponent: () => import('./demos/refresh-page/refresh-page').then((m) => m.RefreshPage),
     title: 'Refresh a resource()',
     data: {
       description:
@@ -139,7 +135,8 @@ export const routes: Routes = [
   },
   {
     path: 'optimistic',
-    component: OptimisticPage,
+    loadComponent: () =>
+      import('./demos/optimistic-page/optimistic-page').then((m) => m.OptimisticPage),
     title: 'Optimistic update',
     data: {
       description:
@@ -148,7 +145,8 @@ export const routes: Routes = [
   },
   {
     path: 'rx',
-    component: RxMutationPage,
+    loadComponent: () =>
+      import('./demos/rx-mutation-page/rx-mutation-page').then((m) => m.RxMutationPage),
     title: 'rxMutation()',
     data: {
       description:
@@ -157,7 +155,8 @@ export const routes: Routes = [
   },
   {
     path: 'http',
-    component: HttpMutationPage,
+    loadComponent: () =>
+      import('./demos/http-mutation-page/http-mutation-page').then((m) => m.HttpMutationPage),
     title: 'httpMutation()',
     data: {
       description:
@@ -166,7 +165,8 @@ export const routes: Routes = [
   },
   {
     path: 'http-responses',
-    component: HttpResponsesPage,
+    loadComponent: () =>
+      import('./demos/http-responses-page/http-responses-page').then((m) => m.HttpResponsesPage),
     title: 'httpMutation(): response bodies',
     data: {
       description:
@@ -175,7 +175,8 @@ export const routes: Routes = [
   },
   {
     path: '**',
-    component: NotFoundPage,
+    loadComponent: () =>
+      import('./demos/not-found-page/not-found-page').then((m) => m.NotFoundPage),
     title: 'Page not found',
     data: { noindex: true },
   },

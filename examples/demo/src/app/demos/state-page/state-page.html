@@ -37,7 +37,7 @@
   <app-code-block [source]="ts" region="create" />
   <aside class="note">
     <code>TError</code> only types <code>error()</code> and <code>onError</code>:
-    <code>mutation()</code> doesn't check it at runtime, so a <code>mutationFn</code> that rejects
+    <code>mutation()</code> doesn't check it at runtime, so a mutation function that rejects
     with something else still lands in <code>error()</code>. A <code>void</code> mutation never has a
     value: check <code>isSuccess()</code> rather than <code>hasValue()</code>.
   </aside>

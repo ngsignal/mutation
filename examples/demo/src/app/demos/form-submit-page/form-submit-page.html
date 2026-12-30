@@ -31,7 +31,7 @@
   <app-code-block [source]="code.pay" />
   <aside class="note">
     A dropped click makes <code>mutate()</code> reject with an <code>AbortError</code>
-    (<code>'Dropped'</code>), without calling <code>mutationFn</code> or touching the signals.
+    (<code>'Dropped'</code>), without calling the mutation function or touching the signals.
     Disabling the button while <code>isPending()</code> is the first line of defense;
     <code>'drop'</code> also covers calls made from code.
   </aside>

@@ -32,7 +32,7 @@
   </app-restartable>
   <app-code-block [source]="code.queuedReset" />
   <aside class="note">
-    Both calls reject, and "Second" never appears in the server log. Its <code>mutationFn</code>
+    Both calls reject, and "Second" never appears in the server log. Its mutation function
     never ran, so <code>wasNeverSent(error)</code> is true; "First" may have reached the server, so
     it is false.
   </aside>

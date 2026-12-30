@@ -176,6 +176,40 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('reloads after a mutationFn that throws before returning, while another call is in flight', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const slow = controlledMutation<User>();
+    const rename = TestBed.runInInjectionContext(() =>
+      mutation((_user: User): Promise<User> => {
+        throw new Error('invalid');
+      }),
+    );
+    view(source, [update(slow.ref), update(rename)]);
+
+    void slow.ref.mutate({ id: 'b', name: 'Bob M.' });
+    await rename.mutate({ id: 'a', name: 'Ada L.' }).catch(() => undefined);
+    await settled(slow.succeed());
+
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('writes the responses of two calls in a row on one entity, while an older call on another is in flight', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const slow = controlledMutation<User>();
+    const rename = controlledMutation<User>();
+    view(source, [update(slow.ref), update(rename.ref)]);
+
+    void slow.ref.mutate({ id: 'b', name: 'Bob M.' });
+    void rename.ref.mutate({ id: 'a', name: 'Ada K.' });
+    await settled(rename.succeed());
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    await settled(slow.succeed());
+
+    expect(reload).not.toHaveBeenCalled();
+    expect(source.value()).toEqual([{ id: 'a', name: 'Ada L.' }, { id: 'b', name: 'Bob M.' }]);
+  });
+
   it('writes each response when overlapping calls touch different entities, with no request', async () => {
     const { source, reload } = fakeSource(resolved([ada, bob]));
     const rename = controlledMutation<User>();

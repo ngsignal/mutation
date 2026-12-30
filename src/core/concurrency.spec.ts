@@ -670,6 +670,18 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     expect(started).toEqual([]);
   });
 
+  it('clears the timer of a call reset during its delay', () => {
+    const setTimer = vi.spyOn(globalThis, 'setTimeout');
+    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+    const { save } = createDebouncedAutosave();
+
+    void save.mutate('a');
+    const delay = setTimer.mock.results[setTimer.mock.calls.findIndex(([, ms]) => ms === 300)].value;
+    save.reset();
+
+    expect(clearTimer).toHaveBeenCalledWith(delay);
+  });
+
   it('releases the pending task of a call replaced during its delay at once, not when its timer ends', async () => {
     const removeFns = spyOnPendingTasks();
     const { save } = createDebouncedAutosave();

@@ -109,6 +109,22 @@ describe('reloading, isolated from commits by reload: true', () => {
     expect(users.snapshot()).toBe(source.snapshot());
   });
 
+  it('shows each success waiting for the same reload as its own mutation does', async () => {
+    const { source } = fakeSource(resolved([ada, bob]));
+    const create = controlledMutation<User>();
+    const del = controlledMutation<User>();
+    const rename = controlledMutation<User>();
+    const users = view(source, [insert(create.ref, { reload: true }), remove(del.ref, { reload: true }), update(rename.ref)]);
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void create.ref.mutate({ id: 'c', name: 'Cy' });
+    void del.ref.mutate(bob);
+    await settled(create.succeed());
+    await settled(del.succeed());
+
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada L.' }, { id: 'c', name: 'Cy' }]);
+  });
+
   it('reloads once the calls left pending are aborted by reset()', async () => {
     const { source, reload } = fakeSource(resolved([ada]));
     const rename = controlledMutation<User>();
@@ -151,6 +167,23 @@ describe('reloading, isolated from commits by reload: true', () => {
     const landing = rename.succeed();
     rename.ref.reset();
     await settled(landing);
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reloads after a reset() made once the response landed, before the write', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const response = createDeferred<User>();
+    const rename = TestBed.runInInjectionContext(() => mutation((_user: User) => response.promise));
+    view(source, [update(rename)]);
+
+    const call = rename.mutate({ id: 'a', name: 'Ada L.' }).catch(() => undefined);
+    response.resolve({ id: 'a', name: 'Ada L.' });
+    await Promise.resolve();
+    rename.reset();
+    await call;
+    TestBed.tick();
 
     expect(write).not.toHaveBeenCalled();
     expect(reload).toHaveBeenCalledOnce();

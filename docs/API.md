@@ -238,7 +238,8 @@ The guard is yours: the library only tells whether writes are pending or failed.
 
 `predictedResource(source, options)` returns a `Resource` that shows the pending calls of mutations
 over the source: same status, error and loading state, the value with the calls applied, and a
-`reload()` that reloads the source. Keep the source private: the view is all the template reads.
+`reload()` that reloads the source. During a load, unlike Angular's, it reloads once that load ends:
+it may have missed the write. Keep the source private: the view is all the template reads.
 Once a call succeeds, its response is written into the source, with no request.
 
 ```ts
@@ -291,8 +292,7 @@ filtered, paginated): a written response stays where the view put it until the n
 - A mutation can be listed twice, e.g. `insert(save)` and `update(save)` for an upsert: a success
   may then reload the source, even once its response is written.
 - The calls of one mutation show in the order they started.
-- A mutation left out doesn't show:
-  [reload the source](./RECIPES.md#refreshing-a-resource-after-a-mutation) once it settles.
+- A mutation left out doesn't show: reload the view in its `onSettled`.
 
 ### Writing or reloading
 

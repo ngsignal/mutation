@@ -48,7 +48,7 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   view first, through a listener keyed by the `pendingInputs` signal, which survives the adapters'
   spread. TanStack does it by returning `invalidateQueries()` from `onSettled`.
 - **Calls, not inputs.** A call is told by itself: the same object sent twice is two calls.
-- **Optimistic only.** A pessimistic write reloads the source once it settles. A resource with a
+- **Optimistic only.** A pessimistic write reloads the view in its `onSettled`. A resource with a
   strategy per mutation is a broader subject, as
   [@ng-query](https://ng-angular-stack.github.io/query/signal-store-optimistic.html) covers it.
 - **Keys, not callbacks.** One key, like TanStack DB's `getKey` or NgRx's `selectId`, so a change is

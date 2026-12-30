@@ -91,7 +91,7 @@ export function predictedResource(
 ): PredictedResource<unknown> {
   const injector = resolveInjector(options, predictedResource);
   const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key: keyReader(options.key) };
-  const { confirmed, outdated } = trackCalls(view, injector);
+  const { confirmed, outdated, reload } = trackCalls(view, injector);
 
   const snapshot = computed((): ResourceSnapshot<unknown> => {
     const current = source.snapshot();
@@ -103,14 +103,14 @@ export function predictedResource(
     return value === current.value ? current : { status: current.status, value };
   });
 
-  return Object.assign(resourceFromSnapshots(snapshot), { reload: () => source.reload() });
+  return Object.assign(resourceFromSnapshots(snapshot), { reload });
 }
 
 /** Writes each successful call into the source, or records it and asks for a reload. */
 function trackCalls(
   view: View,
   injector: Injector,
-): { readonly confirmed: Signal<readonly ConfirmedCall[]>; readonly outdated: Signal<OutdatedCalls> } {
+): { readonly confirmed: Signal<readonly ConfirmedCall[]>; readonly outdated: Signal<OutdatedCalls>; readonly reload: () => boolean } {
   const { source, changes } = view;
   const tracking: Tracking = { confirmed: signal<readonly ConfirmedCall[]>([]), reloadWanted: signal(false) };
   const { confirmed, reloadWanted } = tracking;
@@ -149,7 +149,19 @@ function trackCalls(
 
   reloadWhenQuiet(view, tracking, injector);
   forgetOnceReloaded(source, confirmed, injector);
-  return { confirmed, outdated };
+
+  const reload = (): boolean => {
+    if (source.reload()) {
+      return true;
+    }
+    // Angular ignores a reload during a load, which may have missed the write this one follows.
+    const isLoading = untracked(source.isLoading);
+    if (isLoading) {
+      reloadWanted.set(true);
+    }
+    return isLoading;
+  };
+  return { confirmed, outdated, reload };
 }
 
 /**

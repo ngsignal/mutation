@@ -411,6 +411,39 @@ describe('predictedResource()', () => {
     expect(users.status()).toBe('reloading');
   });
 
+  it('reload() during a load reloads once that load ends: it may have missed the write', () => {
+    const { source, snapshot, reload } = fakeSource<User[]>({ status: 'loading', value: [] });
+    const users = view(source, []);
+
+    expect(users.reload()).toBe(true);
+    expect(users.reload()).toBe(true);
+    TestBed.tick();
+    expect(users.status()).toBe('loading');
+
+    reload.mockClear();
+    snapshot.set(resolved([ada]));
+    TestBed.tick();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.status()).toBe('reloading');
+
+    snapshot.set(resolved([ada, bob]));
+    TestBed.tick();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([ada, bob]);
+  });
+
+  it('reload() returns false while the source is idle, and reloads nothing later', () => {
+    const { source, snapshot, reload } = fakeSource<User[]>({ status: 'idle', value: [] });
+    const users = view(source, []);
+
+    expect(users.reload()).toBe(false);
+    reload.mockClear();
+    snapshot.set(resolved([ada]));
+    TestBed.tick();
+
+    expect(reload).not.toHaveBeenCalled();
+  });
+
   it('throws outside an injection context without an injector', () => {
     const { source } = fakeSource(resolved([ada]));
 
@@ -556,6 +589,28 @@ describe('with real resources', () => {
     await nextTask();
     expect(users.status()).toBe('resolved');
     expect(users.value()).toEqual([renamed]);
+  });
+
+  it('shows two overlapping creations it does not list, each reloading the view', async () => {
+    const loads: ReturnType<typeof createDeferred<User[]>>[] = [];
+    const users = TestBed.runInInjectionContext(() => predictedResource(realResource(loads), { key: 'id', mutations: [] }));
+    const create = controlledMutation<User>({ onSuccess: () => users.reload() });
+    TestBed.tick();
+    loads[0].resolve([]);
+    await nextTask();
+
+    void create.ref.mutate(ada);
+    void create.ref.mutate(bob);
+    await settled(create.succeed());
+    // The second creation succeeds while the reload of the first one runs, too late for it.
+    await settled(create.succeed());
+    loads[1].resolve([ada]);
+    await settled(nextTask());
+    expect(loads).toHaveLength(3);
+    loads[2].resolve([ada, bob]);
+    await nextTask();
+
+    expect(users.value()).toEqual([ada, bob]);
   });
 
   it("leaves an httpResource 'local' after a commit, and reloads it from there", async () => {

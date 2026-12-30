@@ -12,7 +12,10 @@ export interface PredictedMutationOptions {
  * @experimental
  */
 export interface PredictedResource<T> extends Resource<T> {
-  /** Reloads the source, e.g. after a mutation the view doesn't list. Returns what the source's `reload()` returns. */
+  /**
+   * Reloads the source, e.g. after a mutation the view doesn't list. During a load, reloads once it
+   * ends: it may have missed the write. False when the source is idle.
+   */
   reload(): boolean;
 }
 

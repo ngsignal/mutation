@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `reload()` of a `predictedResource()` called during a load reloads once that load ends, and
+  returns `true`. Angular's is ignored then, so a write the load had missed never showed, e.g. the
+  second of two quick creations.
+
 ## 0.14.1
 
 - Fix: a queued call leaves once the callbacks of the call ahead have run, not just before. Its request

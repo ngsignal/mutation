@@ -67,8 +67,8 @@ readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: 
 ```
 
 A write that should wait for the server, e.g. a creation that needs the id the server gives, stays
-out of the view: leave it out of `mutations` and
-[reload the source](#refreshing-a-resource-after-a-mutation) once it settles.
+out of the view: leave it out of `mutations` and reload the view once it settles, with
+`onSettled: () => this.users.reload()`.
 
 When the input of a mutation isn't the entity, its key or its changed fields, give the mutation
 that shape and convert for your API in its function: the view reads the input as is.

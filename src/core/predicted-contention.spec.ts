@@ -193,6 +193,23 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('reloads when overlapping updates of different entities are answered with the same third one', async () => {
+    const total = (name: string): User => ({ id: 'total', name });
+    const { source, reload } = fakeSource(resolved([ada, bob, total('0')]));
+    const vote = controlledMutation<User>();
+    const otherVote = controlledMutation<User>();
+    view(source, [update(vote.ref), update(otherVote.ref)]);
+
+    void vote.ref.mutate(ada);
+    void otherVote.ref.mutate(bob);
+    // The server counted `vote` first, but its response lands last.
+    await settled(otherVote.succeedWith(total('2')));
+    await settled(vote.succeedWith(total('1')));
+
+    expect(source.value()).toEqual([ada, bob, total('2')]);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('writes the responses of two calls in a row on one entity, while an older call on another is in flight', async () => {
     const { source, reload } = fakeSource(resolved([ada, bob]));
     const slow = controlledMutation<User>();

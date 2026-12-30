@@ -6,3 +6,5 @@ coverage/
 *.code-workspace
 .angular/
 *.tgz
+test-results/
+playwright-report/

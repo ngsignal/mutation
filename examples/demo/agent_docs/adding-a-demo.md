@@ -14,7 +14,10 @@
    the right nav group of `src/app/app.ts` (`NAV_GROUPS`).
    The page is pre-rendered at build time: code that runs on creation must not need the
    browser (`window`, `document`, `localStorage`); keep it in event handlers or `afterNextRender`.
-5. `npm run build`.
+5. When a page changes, reread everything that describes it: its intro, hints and notes, the code
+   regions it shows, and its `data.description` in `app.routes.ts`.
+6. When the page promises a behavior ("comes back", "charged once"), test it in `e2e/demo.spec.ts`.
+7. `npm run build`, then `npm run e2e`.
 
 ## What a demo should answer
 

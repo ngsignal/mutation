@@ -5,9 +5,11 @@ import {
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import fc from 'fast-check';
+import { expectTypeOf } from 'vitest';
 import { spyOnPendingTasks, createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn } from '../testing/mutation';
 import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
+import type { QueueLatestConcurrency } from './mutation.types';
 
 beforeEach(() => {
   TestBed.configureTestingModule({
@@ -828,6 +830,118 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
   });
 });
 
+describe("concurrency: { mode: 'queue-latest', key }", () => {
+  interface Draft {
+    docId: string;
+    content: string;
+  }
+
+  /** An autosave shared by several documents, whose saves settle when the test says so. */
+  function createSharedAutosave(debounce?: number) {
+    const started: string[] = [];
+    const saves = new Map<string, ReturnType<typeof createDeferred<string>>>();
+    const save = createMutation<Draft, string>({
+      concurrency: { mode: 'queue-latest', debounce, key: (draft) => draft.docId },
+      mutationFn: ({ docId, content }) => {
+        const label = `${docId}:${content}`;
+        started.push(label);
+        const deferred = createDeferred<string>();
+        saves.set(label, deferred);
+        return deferred.promise;
+      },
+    });
+    return {
+      save,
+      started,
+      edit: (docId: string, content: string) => save.mutate({ docId, content }),
+      succeed: (label: string) => saves.get(label)?.resolve(`saved ${label}`),
+    };
+  }
+
+  it('replaces a waiting call by one with the same key only, and sends other keys at once', async () => {
+    const { save, started, edit, succeed } = createSharedAutosave();
+
+    void edit('A', '1');
+    const replaced = edit('A', '2');
+    void edit('B', '1');
+    void edit('B', '2');
+    void edit('A', '3');
+    await expect(replaced).rejects.toMatchObject({ name: 'AbortError', message: 'Replaced' });
+    await nextTask();
+    expect(started).toEqual(['A:1', 'B:1']);
+    expect(save.pendingInputs().map(({ docId, content }) => `${docId}:${content}`)).toEqual(['A:1', 'B:1', 'B:2', 'A:3']);
+
+    succeed('A:1');
+    await nextTask();
+    expect(started).toEqual(['A:1', 'B:1', 'A:3']);
+    succeed('B:1');
+    await nextTask();
+    expect(started).toEqual(['A:1', 'B:1', 'A:3', 'B:2']);
+  });
+
+  it("debounces each key on its own: editing B doesn't lose nor delay the edit of A", async () => {
+    vi.useFakeTimers();
+    try {
+      const { started, edit, succeed } = createSharedAutosave(300);
+
+      const firstEdit = edit('A', '1');
+      await vi.advanceTimersByTimeAsync(200);
+      void edit('B', '1');
+      await vi.advanceTimersByTimeAsync(100);
+      expect(started).toEqual(['A:1']);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(started).toEqual(['A:1', 'B:1']);
+
+      succeed('A:1');
+      await expect(firstEdit).resolves.toBe('saved A:1');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('rejects the calls waiting under every key on reset(), and keeps each key behind its aborted call', async () => {
+    const { save, started, edit, succeed } = createSharedAutosave();
+    void edit('A', '1');
+    void edit('B', '1');
+    const waiting = [edit('A', '2'), edit('B', '2')];
+    await queueTurn();
+
+    save.reset();
+    for (const call of waiting) {
+      await expect(call).rejects.toMatchObject({ message: 'NotStarted' });
+    }
+    void edit('A', '3');
+    void edit('C', '1');
+    await nextTask();
+    expect(started).toEqual(['A:1', 'B:1', 'C:1']);
+
+    succeed('A:1');
+    await nextTask();
+    expect(started).toEqual(['A:1', 'B:1', 'C:1', 'A:3']);
+  });
+
+  it("types the key's argument as the mutation's input", () => {
+    createMutation<Draft, string>({
+      mutationFn: () => Promise.resolve('ok'),
+      concurrency: {
+        mode: 'queue-latest',
+        key: (draft) => {
+          expectTypeOf(draft).toEqualTypeOf<Draft>();
+          return draft.docId;
+        },
+      },
+    });
+    createMutation<Draft, string>({
+      mutationFn: () => Promise.resolve('ok'),
+      // @ts-expect-error a key is a string or a number
+      concurrency: { mode: 'queue-latest', key: (draft) => draft },
+    });
+    // Without a type argument, as before keys: settings to share between mutations.
+    const settings: QueueLatestConcurrency = { mode: 'queue-latest', debounce: 500 };
+    createMutation<Draft, string>({ mutationFn: () => Promise.resolve('ok'), concurrency: settings });
+  });
+});
+
 describe('properties', () => {
   interface Call {
     id: number;
@@ -975,6 +1089,77 @@ describe('properties', () => {
         expect(started).toEqual(expect.arrayContaining(settledIds));
         expect(m.status()).toBe(steps[lastId].succeeds ? 'success' : 'error');
       }),
+    );
+  });
+
+  it("'queue-latest' with a key treats each key as a mutation of its own", async () => {
+    const stepsArb = fc.array(fc.record({ key: fc.constantFrom('A', 'B', 'C'), succeeds: fc.boolean(), land: fc.boolean() }), {
+      minLength: 1,
+      maxLength: 12,
+    });
+
+    await fc.assert(
+      fc.asyncProperty(stepsArb, async (steps) => {
+        interface Save {
+          readonly key: string;
+          readonly id: number;
+          readonly succeeds: boolean;
+        }
+        /** What reaches the server, each save landing when `land()` says so. */
+        const server = () => {
+          const started: Save[] = [];
+          const inFlight = new Map<string, () => void>();
+          const mutationFn = (save: Save) => {
+            expect(inFlight.has(save.key)).toBe(false);
+            started.push(save);
+            const { promise, resolve, reject } = createDeferred<number>();
+            inFlight.set(save.key, () => {
+              inFlight.delete(save.key);
+              if (save.succeeds) resolve(save.id);
+              else reject(new Error(`failed ${save.id}`));
+            });
+            return promise;
+          };
+          return { mutationFn, sent: (key: string) => started.filter((save) => save.key === key), land: (key: string) => inFlight.get(key)?.(), inFlight };
+        };
+        const shared = server();
+        const separate = server();
+        const save = createMutation<Save, number>({
+          mutationFn: shared.mutationFn,
+          concurrency: { mode: 'queue-latest', key: ({ key }) => key },
+        });
+        const saveOf = new Map(
+          ['A', 'B', 'C'].map((key) => [key, createMutation<Save, number>({ mutationFn: separate.mutationFn, concurrency: 'queue-latest' })]),
+        );
+
+        const calls: [Promise<number>, Promise<number>][] = [];
+        for (const [id, { key, succeeds, land }] of steps.entries()) {
+          calls.push([save.mutate({ key, id, succeeds }), saveOf.get(key)!.mutate({ key, id, succeeds })]);
+          await nextTask();
+          if (land) {
+            shared.land(key);
+            separate.land(key);
+            await nextTask();
+          }
+        }
+        while (shared.inFlight.size > 0 || separate.inFlight.size > 0) {
+          for (const key of ['A', 'B', 'C']) {
+            shared.land(key);
+            separate.land(key);
+          }
+          await nextTask();
+        }
+
+        for (const key of ['A', 'B', 'C']) {
+          expect(shared.sent(key)).toEqual(separate.sent(key));
+        }
+        for (const [sharedCall, separateCall] of calls) {
+          const [actual, expected] = await Promise.allSettled([sharedCall, separateCall]);
+          expect(actual).toEqual(expected);
+        }
+        expect(save.isPending()).toBe(false);
+      }),
+      { numRuns: 60 },
     );
   });
 });

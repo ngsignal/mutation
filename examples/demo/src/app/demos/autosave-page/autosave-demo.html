@@ -1,8 +1,14 @@
 <div class="actions">
   <label class="field">
-    Document
+    Doc A
     <!-- #region code -->
-    <input #doc type="text" (input)="save.mutate(doc.value)" />
+    <input #a type="text" (input)="save.mutate({ docId: 'A', content: a.value })" />
+    <!-- #endregion -->
+  </label>
+  <label class="field">
+    Doc B
+    <!-- #region code -->
+    <input #b type="text" (input)="save.mutate({ docId: 'B', content: b.value })" />
     <!-- #endregion -->
   </label>
   <!-- #region code -->
@@ -24,7 +30,7 @@
 <p class="hint">
   Each keystroke saves the whole document{{
     debounce() > 0 ? ', ' + debounce() + ' ms after the last one' : ''
-  }}. A save takes 1.5 s (an artificial delay):
+  }}. Saving A takes 1.5 s, B 0.3 s (artificial delays):
   {{ debounce() > 0 ? 'type slowly, then pause.' : 'type a word quickly, then slowly.' }}
 </p>
 
@@ -32,14 +38,14 @@
   <dl>
     <dt>save.pendingInputs()</dt>
     <dd>
-      @for (content of save.pendingInputs(); track $index) {
-        "{{ content }}"{{ $last ? '' : ', ' }}
+      @for (draft of save.pendingInputs(); track $index) {
+        {{ draft.docId }} "{{ draft.content }}"{{ $last ? '' : ', ' }}
       } @empty {
         —
       }
     </dd>
     <dt>server</dt>
-    <dd>"{{ server.documents().A }}"</dd>
+    <dd>A: "{{ server.documents().A }}" · B: "{{ server.documents().B }}"</dd>
   </dl>
   <app-activity-log heading="Server" [entries]="server.requests()" />
 </section>

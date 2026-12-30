@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Feature: `concurrency: { mode: 'queue-latest', key: (doc) => doc.id }`, with or without a `debounce`:
+  one autosave for several documents, e.g. the rows of a list. Without a key, saving document B
+  replaces the waiting save of document A, which is never sent. See
+  [Autosaving](./docs/RECIPES.md#autosaving).
+
 ## 0.14.1
 
 - Fix: a queued call leaves once the callbacks of the call ahead have run, not just before. Its request

@@ -38,8 +38,8 @@ status. Its title, meta description, canonical URL and Open Graph tags come from
 - `npm start` — dev server on http://localhost:4200
 - `npm run build` — must pass before a task is done
 - `npm run e2e` — runs `e2e/` in the installed Chrome, starting the dev server if needed; CI runs it
-- After a change to the library: `npm run build` at the root, then `npm ci` here (`npm install`
-  keeps the old copy)
+- After a change to the library: `npm run build` at the root, then here `npm ci` (`npm install`
+  keeps the old copy) and delete `.angular/cache` (`npm start` and `npm run e2e` keep it too)
 
 ## Rules
 

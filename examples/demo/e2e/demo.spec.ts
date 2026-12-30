@@ -64,11 +64,20 @@ test('Optimistic update: a refused name comes back', async ({ page }) => {
 
 test('Autosave: the versions typed during a save are skipped', async ({ page }) => {
   await open(page, '/autosave');
-  await page.getByRole('textbox', { name: 'Document' }).pressSequentially('hello', { delay: 30 });
+  await page.getByRole('textbox', { name: 'Doc A' }).pressSequentially('hello', { delay: 30 });
 
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
   await expect(page.getByText(/PUT .* received/)).toHaveCount(2);
   await expect(page.getByText(/PUT .*"hello" done/)).toBeVisible();
+});
+
+test('Autosave: editing a document keeps the waiting save of the other', async ({ page }) => {
+  await open(page, '/autosave');
+  await page.getByRole('textbox', { name: 'Doc A' }).pressSequentially('hi', { delay: 30 });
+  await page.getByRole('textbox', { name: 'Doc B' }).pressSequentially('yo', { delay: 30 });
+
+  await expect(page.getByText('PUT /docs/A "hi" done')).toBeVisible();
+  await expect(page.getByText('PUT /docs/B "yo" done')).toBeVisible();
 });
 
 test('Form submit: a double click charges once with drop, twice without', async ({ page }) => {

@@ -132,6 +132,32 @@ describe('mutationQueue() shared by several mutations', () => {
     await expect(removeCall).resolves.toBe('remove-done');
   });
 
+  it.each(['resolve', 'reject'] as const)("runs the next call after the callbacks of the call ahead, when it settles with %s", async (settle) => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const log: string[] = [];
+    const create = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: queue,
+      onSuccess: () => log.push('onSuccess'),
+      onError: () => log.push('onError'),
+      onSettled: () => log.push('onSettled'),
+    });
+    const update = createMutation<void, void>({
+      mutationFn: async () => void log.push('update starts'),
+      concurrency: { queue, key: () => 'todo' },
+    });
+
+    const createCall = create.mutate('create').catch(() => undefined);
+    const updateCall = update.mutate();
+    await nextTask();
+    writes[settle]('create');
+    await createCall;
+    await updateCall;
+
+    expect(log).toEqual([settle === 'resolve' ? 'onSuccess' : 'onError', 'onSettled', 'update starts']);
+  });
+
   it("keeps each mutation's signals on its own calls", async () => {
     const queue = mutationQueue();
     const writes = manualWrites();

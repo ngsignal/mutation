@@ -13,6 +13,8 @@ export interface Call<TInput> {
    * then releases its pending task: a call that `commit` starts keeps the app unstable.
    */
   finish(commit: () => void): void;
+  /** Resolves once `finish()` has run `commit`, callbacks included: a queue then lets the next call leave. */
+  readonly finished: Promise<void>;
   /** Aborts this call alone: it leaves `pendingInputs()` and releases its task at once. Never the latest call. */
   abort(reason: unknown): void;
 }
@@ -80,11 +82,16 @@ export function createCallTracker<TInput>(
     start(input: TInput): Call<TInput> {
       const controller = new AbortController();
       const removeTask = pendingTasks.add();
+      let markFinished!: () => void;
+      const finished = new Promise<void>((resolve) => {
+        markFinished = resolve;
+      });
       const entry: ActiveCall = { controller, removeTask, leaveScope: scope?.joinCalls() ?? noop };
       const call: Call<TInput> = {
         input,
         order: started++,
         abortSignal: controller.signal,
+        finished,
         finish(commit): void {
           if (activeCalls.delete(call)) {
             entry.leaveScope();
@@ -93,6 +100,7 @@ export function createCallTracker<TInput>(
           try {
             commit();
           } finally {
+            markFinished();
             removeTask();
           }
         },

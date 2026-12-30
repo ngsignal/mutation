@@ -4,7 +4,7 @@ import { resolveInjector } from '../core/injector.js';
 import { createMutation } from '../core/mutation.js';
 import { toAbortablePromise } from '../internal/to-abortable-promise.js';
 import { HttpMutationParseError } from './http-mutation-parse-error.js';
-import type { HttpMutationFn, HttpMutationOptions, HttpMutationRef } from './http-mutation.types.js';
+import type { HttpMutationFn, HttpMutationOptions, HttpMutationRef, HttpMutationRequest } from './http-mutation.types.js';
 import { createHttpResponseState, type HttpCallContext } from './http-response-state.js';
 import { sendRequest, type ResponseType } from './send-request.js';
 
@@ -39,8 +39,15 @@ function makeHttpMutationFn(responseType: ResponseType) {
       {
         createContext: () => ({ response: undefined }),
         run: (input, { abortSignal, context }) => {
-          const recorder = responseState.startCall(context);
-          const body$ = sendRequest(http, request(input), responseType).pipe(
+          let description: HttpMutationRequest;
+          let recorder: ReturnType<typeof responseState.startCall>;
+          try {
+            // Before the signals are cleared: it may read the previous response, e.g. its `ETag` in `headers()`.
+            description = request(input);
+          } finally {
+            recorder = responseState.startCall(context);
+          }
+          const body$ = sendRequest(http, description, responseType).pipe(
             tap(recorder),
             filter((event) => event.type === HttpEventType.Response),
             map((response) => readBody(response, parse)),

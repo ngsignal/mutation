@@ -71,7 +71,8 @@ mode and never unlocks a gate.
 
 - **Queue** (`createQueueGate`). One tail per key, deleted once it drains. A call without a key is a
   barrier: it waits for every tail, and keyed calls wait for it. With one tail or none, no
-  `Promise.all`: `'queue'` keeps its microtask timing. A tail always settles, so a failure never
+  `Promise.all`. A tail settles with the write and once `call.finished` resolves, after the callbacks:
+  the next request reads what they stored. A tail always settles, so a failure never
   blocks the queue, and `reset()` doesn't clear it. The gate wraps `adapter.run`, so `request()` runs
   when the call leaves the queue.
 - **`'queue-latest'`** (`singleWaitingSlot`, a decorator over a queue gate). It counts the calls in

@@ -169,6 +169,8 @@ the same with the three functions: see
 [Ordering writes across mutations](./RECIPES.md#ordering-writes-across-mutations) for examples and
 pitfalls.
 
+A queued call leaves once the callbacks of the call ahead have run, so it can read what they stored.
+
 In queue mode, a call made after a reset still waits for an aborted call in flight to settle, so
 writes stay in order. Pass the abort signal on to the request (the RxJS and HTTP variants do) so
 the queue frees up at once.

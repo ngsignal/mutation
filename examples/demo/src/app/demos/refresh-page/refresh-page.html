@@ -11,8 +11,10 @@
   </app-restartable>
   <app-code-block [source]="code.ts" />
   <aside class="note">
-    <code>mutation()</code> has no cache and never touches a <code>resource()</code> on its own: the
-    reload is one line in <code>onSuccess</code>. To show the change before the server answers, see
+    <code>reload()</code> does nothing while the list is loading. It can't happen here, where one
+    user is created at a time: for overlapping calls, see the
+    <a href="https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#refreshing-a-resource-after-a-mutation">recipe</a>.
+    To show the change before the server answers, see
     <a routerLink="/optimistic">Optimistic update</a>.
   </aside>
 </section>

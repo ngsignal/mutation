@@ -5,7 +5,8 @@ Patterns built on top of the primitive. What each option and member does is in t
 
 ## Working with resource
 
-A mutation has no cache and never touches a resource for you.
+A mutation never touches a resource: reload it yourself, or declare a
+[`predictedResource()`](#optimistic-updates).
 
 ### Refreshing a resource after a mutation
 
@@ -15,11 +16,22 @@ readonly usersResource = resource({
 });
 
 readonly createUser = mutation((name: string, abortSignal) => this.api.createUser(name, abortSignal), {
-  onSuccess: () => this.usersResource.reload(),
+  onSettled: () => reloadAfterWrite(this.usersResource),
 });
 ```
 
-Every successful call reloads, superseded or not, so the last reload follows the last write.
+`reload()` alone does nothing while a load runs, and that load may have missed the write: two quick
+creations, and the second never shows. Abort the load first:
+
+```ts
+function reloadAfterWrite<T>(resource: WritableResource<T>): void {
+  if (resource.reload() || !resource.isLoading()) return;
+  resource.update((value) => value); // aborts the load, keeps the value
+  resource.reload();
+}
+```
+
+`onSettled` rather than `onSuccess`: after a timeout or a 5xx, the write may have been applied.
 
 ### Optimistic updates
 
@@ -55,13 +67,8 @@ readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: 
 ```
 
 A write that should wait for the server, e.g. a creation that needs the id the server gives, stays
-out of the view: leave it out of `mutations` and reload the view once it succeeds.
-
-```ts
-readonly createUser = mutation((name: string, abortSignal) => this.api.createUser(name, abortSignal), {
-  onSuccess: () => this.users.reload(),
-});
-```
+out of the view: leave it out of `mutations` and
+[reload the source](#refreshing-a-resource-after-a-mutation) once it settles.
 
 When the input of a mutation isn't the entity, its key or its changed fields, give the mutation
 that shape and convert for your API in its function: the view reads the input as is.
@@ -90,13 +97,13 @@ removeUser(user: User): void {
   this.deleteUser.mutate(user).catch((error: unknown) => {
     const refused = error instanceof HttpErrorResponse && [400, 401, 403, 409, 422].includes(error.status);
     if (wasNeverSent(error) || refused) this.usersResource.update((users) => [...users, user]);
-    else this.usersResource.reload();
+    else reloadAfterWrite(this.usersResource);
   });
 }
 ```
 
 A timeout or a 5xx doesn't tell whether the write was applied, and a 404 means the user is already
-gone: ask the server again.
+gone: [ask the server again](#refreshing-a-resource-after-a-mutation).
 
 Restore the failed user, not a snapshot of the list: deletes overlap, and a snapshot would bring
 back users whose delete succeeded. The restored user comes back at the end of the list.
@@ -171,10 +178,9 @@ Pitfalls:
   });
   ```
 
-- **Dependent writes**: a failed call doesn't block the queue. When the next one depends on it,
-  make its request throw. Since the request is built when the call leaves the queue, after the
-  callbacks of the call ahead, a PATCH queued behind the POST that creates its entity can read the
-  id the POST stored in its `onSuccess`.
+- **Dependent writes**: a PATCH queued behind the POST that creates its entity can read the id the
+  POST stored in its `onSuccess`. A failed call doesn't block the queue: make the PATCH's request
+  throw when there is no id.
 - **Reset**: a reset only rejects the mutation's own calls; the other mutations' calls stay
   queued.
 - **Several tabs or users**: a queue only orders the writes of one tab. Have the server check a
@@ -219,6 +225,7 @@ readonly save = httpMutation<Doc, Doc>(
 - Don't roll back a replaced call, even though `wasNeverSent()` is true: the newer call carries a
   more recent state.
 - No shared queue or key: use one mutation per document (a keyed queue sends every version).
+- A save that timed out can still land after the next one: see [late writes](#late-writes).
 
 While nothing is in flight, each call is sent at once: someone typing slowly sends one save per
 keystroke. Add a `debounce` to wait for a pause:
@@ -232,16 +239,15 @@ overlaps the save in flight: a call leaves once both are over. Prefer it to a de
 `mutate()` (`debounceTime()`): the call is pending from the first keystroke, so `isPending()`, a
 [leave-the-page guard](#leaving-a-page-while-writes-are-pending) and SSR see the edit not saved yet.
 
-Destroying the injection context rejects the call still waiting for its delay (`'NotStarted'`),
-like the save in flight: the last edit is lost. To save on leave, create the mutation in a root
-service (see [Requests that must outlive the component](#requests-that-must-outlive-the-component)):
-the waiting call is then sent once its delay ends.
+Leaving the page loses the last edit: the call still waiting is never sent. Ask first with the guard,
+or create the mutation [in a root service](#requests-that-must-outlive-the-component), which sends it
+once its delay ends.
 
 ## Leaving a page while writes are pending
 
-Leaving a route destroys its components, which aborts their writes: an autosave still waiting for
-its `debounce` is lost. A `MutationScope` in the route's `providers` collects the calls of every
-mutation created under it, so a guard can check them without knowing the page:
+Leaving a route destroys its components, which aborts their writes. A `MutationScope` in the route's
+`providers` collects the calls of every mutation created under it, so a guard can check them without
+knowing the page:
 
 ```ts
 {
@@ -319,12 +325,12 @@ runs in the route's: it sees a scope in the route's `providers`, not one in the 
 
 [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#name-idempotent-methods) calls a method
 idempotent when sending a request twice leaves the server as sending it once. That decides what
-to do when a write may have been applied without a response coming back (a timeout, a 502 or 504,
-an aborted call). Idempotent writes still change the server, so they still need a mutation.
+to do when a write may have been applied without a success coming back (a timeout, a 5xx, an aborted
+call).
 
 | Method | Idempotent | Concurrency                                                     | When the write may have been applied |
 | ------ | ---------- | --------------------------------------------------------------- | ------------------------------------ |
-| PUT    | Yes        | `'queue'`, a keyed queue per entity, `'queue-latest'` for autosave | Send it again                     |
+| PUT    | Yes        | `'queue'`, a keyed queue per entity, `'queue-latest'` for autosave | Send it again. With `If-Match`, a 412 may be [your own write](#late-writes) |
 | DELETE | Yes        | `'parallel'`: a duplicate only gets a 404                       | Send it again, count a 404 as done   |
 | POST   | No         | `'drop'` for a form submit, `'parallel'` for independent creations | Only with an idempotency key      |
 | PATCH  | It depends | `'queue'`, or a keyed queue per entity                          | Only if it sets values rather than adding to them, or with an idempotency key |
@@ -340,20 +346,34 @@ API:
 - A 429 means the server refused the request: retry, after the `Retry-After` delay when there is one.
 - A timeout or a 5xx may come after the write was applied, even a 503, which
   [doesn't promise otherwise](https://www.rfc-editor.org/rfc/rfc9110.html#name-503-service-unavailable):
-  send a PUT or DELETE again, but a POST only with an idempotency key (see
-  [the table above](#choosing-settings-by-http-method)).
+  follow [the table above](#choosing-settings-by-http-method).
 
 When retrying inside `mutationFn`, pass the abort signal to the wait between attempts, or a reset
 won't stop the loop. In parallel mode, a retried PUT can overwrite a newer one: in queue mode, the
 next call waits for the retries.
 
-With `httpMutation()`, put the idempotency key in the input, not in the request description: the
-description is built again on every call, so a key generated there changes when the user clicks
-again. For the same reason, generate it when the form opens, not in the click handler:
+### Idempotency keys
 
-- a retry of the same submission sends the same key, even after a 409, which means the first request
-  [is still being processed](https://www.ietf.org/archive/id/draft-ietf-httpapi-idempotency-key-header-09.html);
-- a changed form needs a new key: a server may refuse a known key with other content (422).
+The key names a submission, not a click: generate it when the form opens. In the click handler or the
+request description, which is built on every call, it would change when the user clicks again.
+
+```ts
+private key = crypto.randomUUID();
+
+readonly pay = httpMutation<{ payment: Payment; key: string }, Receipt>(
+  ({ payment, key }) => ({ method: 'POST', url: '/api/payments', body: payment, headers: { 'Idempotency-Key': key } }),
+  { concurrency: 'drop', onSuccess: () => (this.key = crypto.randomUUID()) },
+);
+
+submit(payment: Payment): void {
+  this.pay.mutate({ payment, key: this.key });
+}
+```
+
+- **Same key** for a retry of the same submission, even after a 409, which means the first request
+  [is still being processed](https://www.ietf.org/archive/id/draft-ietf-httpapi-idempotency-key-header-09.html).
+- **New key** once the form changes, since a server may refuse a known key with other content (422),
+  and after a success, or the next payment gets the first one's receipt.
 
 ## Submitting a Signal Form
 
@@ -398,11 +418,9 @@ save(): void {
 </form>
 ```
 
-The form owns the submission: it disables the button and shows each returned error on its field.
-The mutation owns the write: it aborts on destroy, holds SSR and exposes the result to the rest of
-the page. Return errors rather than throwing them, since that's how the form learns what failed.
-The form already blocks a second submit, so the drop mode only matters if the mutation is also
-called from elsewhere.
+Return the errors rather than throwing them: that's how the form learns what failed. The mutation adds
+what the form doesn't do: it aborts on destroy, holds SSR and exposes the result to the rest of the
+page. It only needs the drop mode if it is also called from elsewhere.
 
 With `httpMutation()`, the server's error body (e.g. a 422's field errors) is the `error` property
 of the `HttpErrorResponse`, typed `any`: check its shape before mapping it to fields.
@@ -523,10 +541,9 @@ readonly exportInvoice = httpMutation.blob<number>((id) => ({
 
 ### Requests that must outlive the component
 
-Destroying the injection context cancels the requests in flight, so navigating away from a
-component cancels its writes. `keepalive: true` doesn't help: it only survives a page unload, and
-here the app itself cancels. For a write that must complete anyway (a "save on leave"), create the mutation in a
-root service, or with `injector: inject(EnvironmentInjector)`.
+Navigating away from a component cancels its writes. `keepalive: true` doesn't help: it only survives
+a page unload, and here the app itself cancels. For a write that must complete anyway (a "save on
+leave"), create the mutation in a root service, or with `injector: inject(EnvironmentInjector)`.
 
 ### Upload progress
 
@@ -548,8 +565,6 @@ readonly uploadAvatar = httpMutation<File, User>((file) => {
 
 Upload progress needs the XHR backend, the default on Angular 21. Angular 22 switched to `fetch`,
 which ignores it for uploads: the signal silently stays `undefined` unless you opt back in.
-(Angular 22's `reportUploadProgress` would throw NG02824 instead, but the request description only
-accepts `reportProgress`.)
 
 ```ts
 provideHttpClient(withXhr()) // Angular 22+, only for upload progress

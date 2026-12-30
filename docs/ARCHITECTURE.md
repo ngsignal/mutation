@@ -48,7 +48,7 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   view first, through a listener keyed by the `pendingInputs` signal, which survives the adapters'
   spread. TanStack does it by returning `invalidateQueries()` from `onSettled`.
 - **Calls, not inputs.** A call is told by itself: the same object sent twice is two calls.
-- **Optimistic only.** A pessimistic write reloads the view in its `onSuccess`. A resource with a
+- **Optimistic only.** A pessimistic write reloads the source once it settles. A resource with a
   strategy per mutation is a broader subject, as
   [@ng-query](https://ng-angular-stack.github.io/query/signal-store-optimistic.html) covers it.
 - **Keys, not callbacks.** One key, like TanStack DB's `getKey` or NgRx's `selectId`, so a change is
@@ -101,11 +101,10 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   a scope runs at once.
 - **Optimistic updates**: TanStack leaves them to each mutation: write the cache in `onMutate`
   and roll it back in `onError`, or render `variables` while pending, then invalidate in
-  `onSettled`, returning the promise so the old value doesn't flash back during the refetch.
+  `onSettled`.
   Invalidating on every settled call refetches once per call: skipping it while other mutations
   run is [a userland check](https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query).
-  `predictedResource()` declares this once, for the resource: no rollback, one reload per burst, and no
-  flash, with no callback in the mutations.
+  `predictedResource()` declares this once, for the resource: no rollback, one reload per burst.
 
 Reach for TanStack if you want retries, offline support, or cross-component cache invalidation.
 Reach for this if you want the smallest primitive that behaves like `resource()`'s write-side

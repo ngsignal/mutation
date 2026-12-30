@@ -17,18 +17,18 @@ export class SavePerDocumentDemo {
   private edits = 0;
 
   // #region code
-  protected readonly save = mutation<Draft, void, Error>({
-    concurrency: { queue: this.documentWrites, key: (draft) => draft.docId },
-    mutationFn: (draft, abortSignal) => this.server.save(draft, abortSignal),
-  });
+  protected readonly save = mutation<Draft, void, Error>(
+    (draft, abortSignal) => this.server.save(draft, abortSignal),
+    { concurrency: { queue: this.documentWrites, key: (draft) => draft.docId } },
+  );
   // #endregion
 
   // #region code
   // No key: waits for the saves of every document, and the saves made after it wait for it.
-  protected readonly removeAll = mutation<void, void, Error>({
-    concurrency: this.documentWrites,
-    mutationFn: (_input, abortSignal) => this.server.removeAll(abortSignal),
-  });
+  protected readonly removeAll = mutation<void, void, Error>(
+    (_input, abortSignal) => this.server.removeAll(abortSignal),
+    { concurrency: this.documentWrites },
+  );
   // #endregion
 
   protected edit(docId: Draft['docId']): void {

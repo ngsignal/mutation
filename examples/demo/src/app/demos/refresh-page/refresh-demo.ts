@@ -18,9 +18,9 @@ export class RefreshDemo {
   });
 
   // #region code
-  protected readonly createUser = mutation<string, User, Error>({
-    mutationFn: (name, abortSignal) => this.server.createUser(name, abortSignal),
-    onSuccess: () => this.users.reload(),
-  });
+  protected readonly createUser = mutation<string, User, Error>(
+    (name, abortSignal) => this.server.createUser(name, abortSignal),
+    { onSuccess: () => this.users.reload() },
+  );
   // #endregion
 }

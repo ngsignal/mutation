@@ -28,17 +28,17 @@ export class HttpResponsesPage {
 
   // #region parse
   // `parse` runs on the JSON body before it resolves the call: its return type becomes TOutput.
-  protected readonly createUser = httpMutation<string, User, HttpErrorResponse | Error>({
-    request: (name) => ({ method: 'POST', url: '/api/users', body: { name } }),
-    parse: parseUser,
-  });
+  protected readonly createUser = httpMutation<string, User, HttpErrorResponse | Error>(
+    (name) => ({ method: 'POST', url: '/api/users', body: { name } }),
+    { parse: parseUser },
+  );
   // #endregion
 
   // The same call against an endpoint that answers with an outdated body shape.
-  protected readonly createUserOutdated = httpMutation<string, User, HttpErrorResponse | Error>({
-    request: (name) => ({ method: 'POST', url: '/api/users/outdated', body: { name } }),
-    parse: parseUser,
-  });
+  protected readonly createUserOutdated = httpMutation<string, User, HttpErrorResponse | Error>(
+    (name) => ({ method: 'POST', url: '/api/users/outdated', body: { name } }),
+    { parse: parseUser },
+  );
 
   protected create(name: string): void {
     this.createUser.mutate(name);
@@ -52,17 +52,19 @@ export class HttpResponsesPage {
 
   // #region blob
   // `.blob()` reads the body as a Blob: TOutput defaults to Blob, so `parse` is optional.
-  protected readonly exportUsers = httpMutation.blob<void, Blob, HttpErrorResponse>({
-    request: () => ({ method: 'POST', url: '/api/exports/users', reportProgress: true }),
-  });
+  protected readonly exportUsers = httpMutation.blob<void, Blob, HttpErrorResponse>(() => ({
+    method: 'POST',
+    url: '/api/exports/users',
+    reportProgress: true,
+  }));
   // #endregion
 
   // #region text
   // `.text()` reads the body as a string: `parse` is required because TOutput is a number.
-  protected readonly purgeInactive = httpMutation.text<void, number, HttpErrorResponse>({
-    request: () => ({ method: 'POST', url: '/api/users/purge-inactive' }),
-    parse: (raw) => Number(raw),
-  });
+  protected readonly purgeInactive = httpMutation.text<void, number, HttpErrorResponse>(
+    () => ({ method: 'POST', url: '/api/users/purge-inactive' }),
+    { parse: (raw) => Number(raw) },
+  );
   // #endregion
 
   protected saveExport(): void {

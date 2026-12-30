@@ -20,11 +20,13 @@ export class AutosaveDemo implements OnInit {
     // #region code
     // Each call carries the whole document, so a replaced call loses nothing.
     // `debounce: 0` is plain 'queue-latest'. The mutation reads it once, when created.
-    this.save = mutation<string, void>({
-      concurrency: { mode: 'queue-latest', debounce: this.debounce() },
-      mutationFn: (content, abortSignal) => this.server.save({ docId: 'A', content }, abortSignal),
-      injector: this.injector,
-    });
+    this.save = mutation<string, void>(
+      (content, abortSignal) => this.server.save({ docId: 'A', content }, abortSignal),
+      {
+        concurrency: { mode: 'queue-latest', debounce: this.debounce() },
+        injector: this.injector,
+      },
+    );
     // #endregion
   }
 }

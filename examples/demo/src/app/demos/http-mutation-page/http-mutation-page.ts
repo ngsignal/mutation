@@ -19,19 +19,21 @@ export class HttpMutationPage {
   protected readonly code = { ts: ts as string, html };
 
   // #region create
-  protected readonly createUser = httpMutation<string, User, HttpErrorResponse>({
-    request: (name) => ({ method: 'POST', url: '/api/users', body: { name } }),
-  });
+  protected readonly createUser = httpMutation<string, User, HttpErrorResponse>((name) => ({
+    method: 'POST',
+    url: '/api/users',
+    body: { name },
+  }));
   // #endregion
 
   // #region upload
-  protected readonly uploadAvatar = httpMutation<File, UploadedAvatar, HttpErrorResponse>({
-    request: (file) => {
+  protected readonly uploadAvatar = httpMutation<File, UploadedAvatar, HttpErrorResponse>(
+    (file) => {
       const body = new FormData();
       body.append('avatar', file);
       return { method: 'POST', url: '/api/avatar', body, reportProgress: true };
     },
-  });
+  );
   // #endregion
 
   protected upload(files: FileList | null): void {

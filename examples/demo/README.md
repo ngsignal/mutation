@@ -12,9 +12,13 @@ Both show the latest release.
 
 ## Running it
 
+It uses the library of this repository, so build that first, from the root:
+
 ```bash
+npm ci
+npm run build
 cd examples/demo
-npm install
+npm ci
 npm start
 ```
 

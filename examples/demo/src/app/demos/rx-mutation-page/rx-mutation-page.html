@@ -10,20 +10,18 @@
 <section>
   <!-- #region code -->
   <form (submit)="$event.preventDefault(); createUser.mutate(nameInput.value)">
-  <!-- #endregion -->
     <input
       #nameInput
       type="text"
       aria-label="New user name"
       placeholder="New user name (empty answers 422)"
     />
-    <!-- #region code -->
     <button type="submit" [disabled]="createUser.isPending()">
       {{ createUser.isPending() ? 'Creating…' : 'Create user' }}
     </button>
     <button type="button" (click)="createUser.reset()">Reset</button>
   </form>
-    <!-- #endregion -->
+  <!-- #endregion -->
   <p class="hint">Reset while pending to cancel the request (an artificial 2&nbsp;s delay).</p>
   <section class="state">
     <dl>

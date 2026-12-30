@@ -18,12 +18,10 @@
   <app-code-block [source]="code.seatsTs" />
   <app-code-block [source]="code.seatsHtml" />
   <aside class="note">
-    Each column has its own fake server. By hand, the list of seats in flight is updated in three places: before the call, on success
-    and on error; a branch that forgets it leaves a seat "Locking…" forever. A seat leaves
-    <code>pendingInputs()</code> when its call settles, whatever the outcome, and
-    <code>reset()</code> or destroy empty it. <code>input()</code> only follows the latest call, and
-    <code>isPending()</code> only says whether any call is in flight. A bulk endpoint that takes an
-    array is a single call: its whole array is one entry.
+    Each column has its own fake server. By hand, the list of seats in flight is updated in three
+    places: before the call, on success and on error; a branch that forgets it leaves a seat
+    "Locking…" forever. <code>pendingInputs()</code> drops a seat when its call settles, whatever
+    the outcome. A bulk endpoint that takes an array is a single call: its whole array is one entry.
   </aside>
 </section>
 

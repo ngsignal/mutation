@@ -1,7 +1,6 @@
 import { Routes } from '@angular/router';
 import { CancellationPage } from './demos/cancellation-page/cancellation-page';
 import { AutosavePage } from './demos/autosave-page/autosave-page';
-import { leaveGuard } from './demos/autosave-page/leave-guard';
 import { ConcurrentPage } from './demos/concurrent-page/concurrent-page';
 import { FormSubmitPage } from './demos/form-submit-page/form-submit-page';
 import { GettingStartedPage } from './demos/getting-started-page/getting-started-page';
@@ -100,7 +99,6 @@ export const routes: Routes = [
       description:
         "Autosaving an Angular document with mutation() and concurrency: 'queue-latest': saves stay in order, overtaken versions skipped, optional debounce.",
     },
-    ...leaveGuard,
   },
   {
     path: 'leaving-a-page',
@@ -145,7 +143,7 @@ export const routes: Routes = [
     title: 'Optimistic update',
     data: {
       description:
-        'Showing an Angular write at once: fold mutation() pendingInputs() over a resource() in a computed(), with nothing to roll back on failure.',
+        'Showing an Angular write at once: predictedResource() applies the pending mutation() calls over a resource(), with nothing to roll back on failure.',
     },
   },
   {

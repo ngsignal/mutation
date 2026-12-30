@@ -521,6 +521,23 @@ describe('statusCode / headers', () => {
     expect(m.statusCode()).toBe(201);
   });
 
+  it('is undefined when request() throws, whatever the previous response', async () => {
+    const m = TestBed.runInInjectionContext(() =>
+      httpMutation<string, unknown>((name) => {
+        if (!name) throw new Error('no name');
+        return { method: 'POST', url: '/api/users', body: { name } };
+      }),
+    );
+    const call = m.mutate('Ada');
+    httpTesting.expectOne('/api/users').flush({ id: 1 }, { status: 201, statusText: 'Created' });
+    await call;
+
+    await expect(m.mutate('')).rejects.toThrow('no name');
+
+    expect(m.statusCode()).toBeUndefined();
+    expect(m.headers()).toBeUndefined();
+  });
+
   it('stays undefined when the request fails with a non-HTTP error', async () => {
     const failure = new Error('interceptor failure');
     const injector = createEnvironmentInjector(
@@ -762,6 +779,36 @@ describe('concurrency: "queue"', () => {
     expect(secondReq.request.headers.get('If-Match')).toBe('v2');
     secondReq.flush('second');
     await second;
+  });
+
+  it.each(['its onSuccess', 'headers()'] as const)("sends each request with the ETag of the previous response, read from %s", async (source) => {
+    let stored = 'v1';
+    const m: HttpMutationRef<string, unknown> = TestBed.runInInjectionContext(() =>
+      httpMutation<string, unknown>(
+        (body) => {
+          const etag = source === 'headers()' ? (m.headers()?.get('ETag') ?? 'v1') : stored;
+          return { method: 'PUT', url: '/api/docs/1', body, headers: { 'If-Match': etag } };
+        },
+        {
+          concurrency: 'queue',
+          onSuccess: (_doc, _body, { response }) => {
+            stored = response?.headers.get('ETag') ?? stored;
+          },
+        },
+      ),
+    );
+
+    const calls = ['a', 'b', 'c'].map((body) => m.mutate(body));
+    const sent: (string | null)[] = [];
+    for (const [index, call] of calls.entries()) {
+      await nextTask();
+      const put = httpTesting.expectOne('/api/docs/1');
+      sent.push(put.request.headers.get('If-Match'));
+      put.flush({}, { headers: { ETag: `v${index + 2}` } });
+      await call;
+    }
+
+    expect(sent).toEqual(['v1', 'v2', 'v3']);
   });
 
   it('reports the progress of the request actually in flight, even if a newer call is queued', async () => {

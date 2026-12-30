@@ -6,6 +6,8 @@ import type { MutationOptions } from './mutation.types.js';
 interface GateCall<TInput> {
   readonly input: TInput;
   readonly abortSignal: AbortSignal;
+  /** Resolves once the call has settled and run its callbacks. */
+  readonly finished: Promise<void>;
   /** Aborts this call alone, before it runs. */
   abort(reason: unknown): void;
 }
@@ -46,7 +48,7 @@ function noKey(): undefined {
 function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
   return {
     admit: () => true,
-    run: (task, { input, abortSignal }) => queue.run(key(input), task, abortSignal),
+    run: (task, call) => queue.run(key(call.input), task, call),
   };
 }
 

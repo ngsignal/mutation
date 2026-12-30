@@ -168,8 +168,9 @@ Pitfalls:
   ```
 
 - **Dependent writes**: a failed call doesn't block the queue. When the next one depends on it,
-  make its request throw. Since the request is built when the call leaves the queue, a PATCH
-  queued behind the POST that creates its entity can read the id the POST stored on success.
+  make its request throw. Since the request is built when the call leaves the queue, after the
+  callbacks of the call ahead, a PATCH queued behind the POST that creates its entity can read the
+  id the POST stored in its `onSuccess`.
 - **Reset**: a reset only rejects the mutation's own calls; the other mutations' calls stay
   queued.
 - **Several tabs or users**: a queue only orders the writes of one tab. Have the server check a

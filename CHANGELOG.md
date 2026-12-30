@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- Fix: a queued call leaves once the callbacks of the call ahead have run, not just before. Its request
+  can read what they stored, as [the recipe](./docs/RECIPES.md#ordering-writes-across-mutations)
+  says: the id a POST created, or the last `ETag`.
+- Fix: the request description of `httpMutation()` can read the previous response, e.g. the `ETag` in
+  `headers()`, which was already cleared.
+
 ## 0.14.0
 
 - Feature: `rxMutation(mutationFn, options?)`, like `mutation()` and `httpMutation()`.

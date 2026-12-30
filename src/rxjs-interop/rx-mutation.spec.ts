@@ -4,6 +4,7 @@ import { Subject, from, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { wasNeverSent } from '../core/abort-error';
 import type { MutationRef } from '../core/mutation.types';
+import { nextTask } from '../testing/mutation';
 import { failWith, isObserved } from '../testing/rxjs';
 import { rxMutation } from './rx-mutation';
 
@@ -253,6 +254,7 @@ describe('options forwarded to mutation()', () => {
     subjects[0].next('first');
     subjects[0].complete();
     await first;
+    await nextTask();
     expect(started).toEqual([0, 1]);
 
     subjects[1].next('second');

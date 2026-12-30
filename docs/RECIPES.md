@@ -5,10 +5,13 @@ Patterns built on top of the primitive. What each option and member does is in t
 
 ## Working with resource
 
-A mutation never touches a resource: reload it yourself, or declare a
-[`predictedResource()`](#optimistic-updates).
+A mutation never touches a resource. For a write to a row of a list, declare a
+[`predictedResource()`](#optimistic-updates): it writes the response into the resource, or reloads it.
 
 ### Refreshing a resource after a mutation
+
+For the writes a `predictedResource()` can't show, reload the resource yourself: an import, "mark all as
+read", a creation whose id comes from the server.
 
 ```ts
 readonly usersResource = resource({

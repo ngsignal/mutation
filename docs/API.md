@@ -239,7 +239,8 @@ The guard is yours: the library only tells whether writes are pending or failed.
 
 `predictedResource(source, options)` returns a `Resource` that shows the pending calls of mutations
 over the source: same status, error and loading state, the value with the calls applied, and a
-`reload()` that reloads the source. Keep the source private: the view is all the template reads.
+`reload()` that reloads the source, ignored during a load as Angular's is. Keep the source private: the
+view is all the template reads.
 Once a call succeeds, its response is written into the source, with no request.
 
 ```ts

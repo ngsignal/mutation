@@ -42,6 +42,17 @@ titles follow the same rules.
   pages is `docs(demo)`, a new page or a bug in one included.
 - `build`, `ci`, `chore`: tooling, workflows, dependencies (`chore(deps)`, as Dependabot does).
 
+## Releases
+
+There is no release PR: the PR that changes the published library also sets its next version.
+
+- The first one after a release opens a `## x.y.z` section in the CHANGELOG and sets the same version
+  with `npm version x.y.z --no-git-tag-version`. The next ones add their entry to it.
+- Fixes only make a patch. A feature or a breaking change turns it into a minor: its PR renames the
+  section and updates the version.
+- To release, publish a `vx.y.z` GitHub release on `main`, then approve the `npm` environment. The
+  Publish workflow refuses a tag that differs from `package.json`.
+
 ## Reporting issues
 
 Open a GitHub issue with a minimal reproduction. If it's about a design decision

@@ -87,8 +87,9 @@ Any change to options, returned signals, exported types or semantics:
 - update `docs/API.md`, the README's feature list if affected, and the other `docs/`;
 - add or update its page in `examples/demo` (see its `CLAUDE.md`): a changed recipe changes its
   demo too;
-- add a `CHANGELOG.md` entry (`0.x`: patch = fixes only, minor may break; breaking first);
-- never bump the version or publish (`.github/workflows/publish.yml` does that).
+- add a `CHANGELOG.md` entry, under the next version (`0.x`: patch = fixes only, minor may break; breaking first);
+- set the next version in the same PR, as `CONTRIBUTING.md` (Releases) says;
+- never tag or publish (`.github/workflows/publish.yml` does that).
 
 ## Working style
 

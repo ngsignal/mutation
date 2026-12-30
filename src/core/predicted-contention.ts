@@ -89,7 +89,10 @@ export function trackContention({ changes, key }: KeyedChanges) {
         sharesKey(other.keys);
       return Array.from(flights).some(overlaps) || awaiting.some((previous) => sharesKey(touched(previous.change, [previous.call.input])));
     },
-    /** Records what a settled call touched, for the calls still in flight. */
+    /**
+     * Records what a settled call touched, for the calls still in flight: two updates of different
+     * entities may be answered with the same third one, e.g. two votes with the total.
+     */
     settled(change: Change, settled: SettledCall): void {
       const landed = landedFlight(settled.call);
       if (landed) {

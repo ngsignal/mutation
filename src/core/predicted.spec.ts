@@ -834,15 +834,18 @@ describe('properties', () => {
   /**
    * A write to the in-memory server: the request reaches it, it applies the write unless refused, then
    * the response travels back. Two steps, so responses can land in another order than the server
-   * applied the writes. `applied-then-failed` stands for a timeout after the write.
+   * applied the writes. `applied-then-failed` stands for a timeout after the write. A call aborted
+   * before the request reaches the server is never applied.
    */
   async function serverWrite<T>(
     scheduler: fc.Scheduler,
     user: User,
     apply: () => T,
     outcome: Outcome = 'ok',
+    abortSignal?: AbortSignal,
   ): Promise<T> {
     await scheduler.schedule(Promise.resolve(), `request ${user.name}`);
+    abortSignal?.throwIfAborted();
     const output = outcome === 'refused' ? undefined : apply();
     await scheduler.schedule(Promise.resolve(), `response ${user.name}`);
     if (outcome !== 'ok') throw new Error(outcome);
@@ -918,13 +921,17 @@ describe('properties', () => {
     );
   }, 60_000);
 
-  it('ends up as the server after creations, renames and deletes, refused or applied then failed', async () => {
+  it('ends up as the server after creations, renames and deletes, refused, applied then failed, or reset', async () => {
     const writeArb = fc.record({
       kind: fc.constantFrom('create' as const, 'rename' as const, 'delete' as const),
       id: fc.constantFrom('a', 'b', 'c'),
       outcome: fc.constantFrom('ok' as const, 'ok' as const, 'refused' as const, 'applied-then-failed' as const),
     });
-    const stepArb = fc.oneof({ arbitrary: writeArb, weight: 3 }, { arbitrary: fc.constant('land' as const), weight: 2 });
+    const stepArb = fc.oneof(
+      { arbitrary: writeArb, weight: 6 },
+      { arbitrary: fc.constant('land' as const), weight: 4 },
+      { arbitrary: fc.constantFrom('reset' as const, 'reload' as const), weight: 1 },
+    );
 
     await fc.assert(
       fc.asyncProperty(
@@ -937,11 +944,12 @@ describe('properties', () => {
           const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
           // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
           const outcomes = new Map<string, Outcome>();
-          const send = <T>(user: User, apply: () => T) => serverWrite(scheduler, user, apply, outcomes.get(user.name));
+          const send = <T>(user: User, abortSignal: AbortSignal, apply: () => T) =>
+            serverWrite(scheduler, user, apply, outcomes.get(user.name), abortSignal);
           const mutations = TestBed.runInInjectionContext(() => ({
             create: mutation({
-              mutationFn: (user: User) =>
-                send(user, () => {
+              mutationFn: (user: User, abortSignal) =>
+                send(user, abortSignal, () => {
                   const exists = server.users.some((other) => other.id === user.id);
                   server.users = exists ? server.users.map((other) => (other.id === user.id ? user : other)) : [...server.users, user];
                   return user;
@@ -949,8 +957,8 @@ describe('properties', () => {
               concurrency,
             }),
             rename: mutation({
-              mutationFn: (user: User) =>
-                send(user, () => {
+              mutationFn: (user: User, abortSignal) =>
+                send(user, abortSignal, () => {
                   server.renamesOfNobody += server.users.some((other) => other.id === user.id) ? 0 : 1;
                   server.users = server.users.map((other) => (other.id === user.id ? user : other));
                   return user;
@@ -958,8 +966,8 @@ describe('properties', () => {
               concurrency,
             }),
             delete: mutation({
-              mutationFn: (user: User) =>
-                send(user, () => {
+              mutationFn: (user: User, abortSignal) =>
+                send(user, abortSignal, () => {
                   server.users = server.users.filter((other) => other.id !== user.id);
                 }),
               concurrency,
@@ -980,6 +988,10 @@ describe('properties', () => {
                 await scheduler.waitOne();
                 await nextTask();
               }
+            } else if (step === 'reset') {
+              Object.values(mutations).forEach((ref) => ref.reset());
+            } else if (step === 'reload') {
+              source.reload();
             } else {
               const name = `name ${index}`;
               outcomes.set(name, step.outcome);
@@ -993,7 +1005,7 @@ describe('properties', () => {
           expect(users.snapshot()).toBe(source.snapshot());
           // Queued per entity, renames and deletes that succeed write each response: no reload, unless
           // a rename reached no user, whose response has no entity to be written into.
-          const writesAreOrdered = mode === 'per entity' && server.renamesOfNobody === 0 && steps.every((step) => step === 'land' || (step.kind !== 'create' && step.outcome === 'ok'));
+          const writesAreOrdered = mode === 'per entity' && server.renamesOfNobody === 0 && steps.every((step) => step === 'land' || (typeof step === 'object' && step.kind !== 'create' && step.outcome === 'ok'));
           expect(writesAreOrdered ? server.loads : 1).toBe(1);
         },
       ),

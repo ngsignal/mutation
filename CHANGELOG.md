@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.14.1
 
 - Fix: a queued call leaves once the callbacks of the call ahead have run, not just before. Its request
   can read what they stored, as [the recipe](./docs/RECIPES.md#ordering-writes-across-mutations)

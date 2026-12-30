@@ -157,7 +157,7 @@ What happens to a second call while one is still in flight:
 | `concurrency`   | Second `mutate()`                                                        | Typical use                                  |
 | --------------- | ------------------------------------------------------------------------ | -------------------------------------------- |
 | `'parallel'` (default) | Runs right away, in parallel                                      | Independent writes (adding items to a list)  |
-| `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must reach the server in order (reordering, autosave) |
+| `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must leave in order (reordering a list) |
 | `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
 | `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
@@ -291,7 +291,8 @@ filtered, paginated): a written response stays where the view put it until the n
 - A mutation can be listed twice, e.g. `insert(save)` and `update(save)` for an upsert: a success
   may then reload the source, even once its response is written.
 - The calls of one mutation show in the order they started.
-- A mutation left out doesn't show: reload the view in its `onSuccess`.
+- A mutation left out doesn't show:
+  [reload the source](./RECIPES.md#refreshing-a-resource-after-a-mutation) once it settles.
 
 ### Writing or reloading
 

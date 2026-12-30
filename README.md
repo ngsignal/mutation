@@ -73,7 +73,7 @@ export class NewUserComponent {
 
 ## Features
 
-### No lost writes
+### Overlapping calls all complete
 
 A new call never aborts the previous one: its write may already have reached the server. The
 signals follow the latest call, and every call runs its callbacks, `isLatest` telling them apart.
@@ -85,7 +85,8 @@ signals follow the latest call, and every call runs its callbacks, `isLatest` te
 `'parallel'` by default, `'queue'` to keep submission order, `'queue-latest'` to send only the
 latest version (autosave, with an optional debounce), `'drop'` against double submits.
 A `mutationQueue()` orders writes across mutations, and a key gives one queue per entity: the
-saves of one document stay in order, the other documents save at once.
+saves of one document stay in order, the other documents save at once. After a timeout, only the server
+can refuse [a late write](./docs/RECIPES.md#late-writes).
 
 ```ts
 private readonly docWrites = mutationQueue();

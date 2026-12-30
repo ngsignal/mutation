@@ -11,7 +11,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection, runInInjectionContext, signal, type Signal } from '@angular/core';
 import { SIGNAL } from '@angular/core/primitives/signals';
 import { TestBed } from '@angular/core/testing';
-import { EMPTY, of } from 'rxjs';
+import { EMPTY, concat, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { MutationScope, provideMutationScope } from '../core/mutation-scope';
 import { queueTurn } from '../testing/mutation';
@@ -359,6 +359,24 @@ describe('callback context', () => {
     await m.mutate('Ada').catch(() => undefined);
 
     expect(onSettled).toHaveBeenCalledWith(undefined, expect.any(Error), 'Ada', { isLatest: true, response: undefined });
+  });
+
+  it('passes no response when the request fails with a non-HTTP error after a progress event', async () => {
+    const progress: HttpProgressEvent = { type: HttpEventType.UploadProgress, loaded: 1, total: 2 };
+    const failure = new Error('offline');
+    const interceptor: HttpInterceptorFn = () => concat(of(progress), failWith(failure));
+    TestBed.resetTestingModule().configureTestingModule({
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([interceptor])), provideHttpClientTesting()],
+    });
+    httpTesting = TestBed.inject(HttpTestingController);
+    const onError = vi.fn();
+    const m = TestBed.runInInjectionContext(() =>
+      httpMutation<void, void>(() => ({ method: 'POST', url: '/api/upload' }), { onError }),
+    );
+
+    await m.mutate().catch(() => undefined);
+
+    expect(onError).toHaveBeenCalledExactlyOnceWith(failure, undefined, { isLatest: true, response: undefined });
   });
 });
 

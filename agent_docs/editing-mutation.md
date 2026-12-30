@@ -28,7 +28,7 @@ adapter that needs more gets a new hook in `MutationAdapter`, not a wrapper arou
 - **The success commit stays after `runCall()`'s `try`**: nothing after a successful write may reach
   the `catch`.
 - **Callbacks and view notifications go through `runCallback()`**: an exception goes to
-  `ErrorHandler`, and never changes the outcome nor skips `onSettled`.
+  `ErrorHandler` (to the console if that throws too), and never changes the outcome nor skips `onSettled`.
 - **A call is told by itself, never by its input**: the views get the `Call` object and its `order`.
   They hear when it is sent, not when it is queued; when its response lands, before a queue lets the
   next call leave; and when it is aborted, only if it was sent (`wasSent`).

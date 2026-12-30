@@ -248,6 +248,19 @@ describe("writing the server's response", () => {
     expect(users.value()).toEqual([{ id: 'a', name: 'Ada L. (server)' }]);
   });
 
+  it('reloads for an insert response without its key, and shows the input until then', async () => {
+    const { source, reload, update: write } = fakeSource(resolved([ada]));
+    const create = controlledMutation<User>();
+    const users = view(source, [insert(create.ref)]);
+
+    void create.ref.mutate(bob);
+    await settled(create.succeedWith({ name: 'Bob' } as User));
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    expect(users.value()).toEqual([ada, bob]);
+  });
+
   it('reloads for a response that is no entity, e.g. an empty body typed as one, on a list or an object', async () => {
     const { source, reload, update: write } = fakeSource(resolved([ada]));
     const { source: profileSource, reload: reloadProfile, update: writeProfile } = fakeSource(resolved<User>(ada));

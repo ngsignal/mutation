@@ -42,6 +42,13 @@ titles follow the same rules.
   pages is `docs(demo)`, a new page or a bug in one included.
 - `build`, `ci`, `chore`: tooling, workflows, dependencies (`chore(deps)`, as Dependabot does).
 
+## Releases
+
+1. On an up-to-date `main`, run `npm version patch` for fixes only, else `npm version minor`. It names
+   the CHANGELOG's "Unreleased" section and makes the `chore: release x.y.z` commit on its own branch.
+2. Push the branch, open the pull request and merge it.
+3. Publish a `vx.y.z` GitHub release on `main`, then approve the `npm` environment.
+
 ## Reporting issues
 
 Open a GitHub issue with a minimal reproduction. If it's about a design decision

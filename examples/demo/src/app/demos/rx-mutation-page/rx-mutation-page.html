@@ -1,6 +1,6 @@
 <p class="pitch">
   <code>rxMutation()</code>, from <code>&#64;ngsignal/mutation/rxjs-interop</code>, is the
-  counterpart of <code>rxResource()</code>: <code>mutationFn</code> returns an
+  counterpart of <code>rxResource()</code>: give it a function returning an
   <code>Observable</code>, typically an existing service method such as
   <code>http.post()</code>. The last emitted value resolves the call once the Observable
   completes; <code>reset()</code> or destroying the component unsubscribes.

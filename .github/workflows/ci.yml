@@ -78,6 +78,10 @@ jobs:
         working-directory: examples/demo
         run: npm run build
 
+      - name: Run the demo in Chrome
+        working-directory: examples/demo
+        run: npm run e2e
+
   angular-compat:
     runs-on: ubuntu-latest
     strategy:

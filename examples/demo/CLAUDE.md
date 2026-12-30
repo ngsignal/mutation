@@ -9,12 +9,10 @@ Educational first: the library API must stay visible, never hidden behind archit
   - source `src/core/mutation.ts`, `src/core/mutation.types.ts` · tests `src/core/mutation.spec.ts`
   - `rxMutation` (`@ngsignal/mutation/rxjs-interop`), `httpMutation` (`@ngsignal/mutation/http`)
   - docs `README.md`, `docs/RECIPES.md`, `docs/ARCHITECTURE.md`, `CHANGELOG.md`
-- Version running: `@ngsignal/mutation` from npm, pinned in `package.json` and bumped by
-  Dependabot after each release. CI builds the demo against the library of the current commit
-  instead, so a library change that breaks a page fails CI, and a page can use an API in the PR
-  that adds it. Each release tag deploys its demo (`.github/workflows/demo-release.yml`): to
-  GitHub Pages, built with the tag's library, and to the `demo` branch StackBlitz opens, pinned
-  to the released version. To ship a demo-only change without a release, run that workflow by
+- Version running: the repository's own library (`file:../..`), copied by `npm ci`. So a library
+  change that breaks a page fails CI, and a page can use an API in the PR that adds it. Each release
+  tag deploys its demo (`.github/workflows/demo-release.yml`): to GitHub Pages, built with the tag's
+  library, and to the `demo` branch StackBlitz opens, pinned to the released version. To ship a demo-only change without a release, run that workflow by
   hand with `demo-ref: main`: it deploys main's demo, still built with the tag's library.
   The `.d.ts` files in `node_modules/@ngsignal/mutation/dist` are the ground truth.
 - One demo = `src/app/demos/<name>-page/` (`.ts` + `.html`), registered in
@@ -40,8 +38,8 @@ status. Its title, meta description, canonical URL and Open Graph tags come from
 - `npm start` — dev server on http://localhost:4200
 - `npm run build` — must pass before a task is done
 - `npm run e2e` — runs `e2e/` in the installed Chrome, starting the dev server if needed; CI runs it
-- Try the library of the current branch: `npm run build && npm pack` at the root, then
-  `npm install --no-save ../../ngsignal-mutation-<version>.tgz` here (as CI does).
+- After a change to the library: `npm run build` at the root, then `npm ci` here (`npm install`
+  keeps the old copy)
 
 ## Rules
 

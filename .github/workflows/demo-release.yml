@@ -123,6 +123,8 @@ jobs:
         working-directory: examples/demo
         run: |
           version="${TAG#v}"
+          # Out of the lockfile first, or npm keeps its link to the repository's library.
+          npm uninstall --package-lock-only --ignore-scripts @ngsignal/mutation
           npm pkg set "dependencies.@ngsignal/mutation=$version"
           for attempt in 1 2 3 4 5 6 7 8 9 10; do
             npm install --package-lock-only --ignore-scripts --prefer-online && exit 0

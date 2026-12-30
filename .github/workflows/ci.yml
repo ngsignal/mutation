@@ -63,16 +63,9 @@ jobs:
       - name: Build the library
         run: npm run build
 
-      - name: Pack the library into the demo
-        run: npm pack --ignore-scripts --pack-destination examples/demo
-
-      - name: Install the demo
+      - name: Install the demo, with the library built above
         working-directory: examples/demo
         run: npm ci --ignore-scripts
-
-      - name: Swap in this commit's library
-        working-directory: examples/demo
-        run: npm install --no-save --ignore-scripts ./ngsignal-mutation-*.tgz # zizmor: ignore[adhoc-packages] the demo builds against the library packed above
 
       - name: Build the demo
         working-directory: examples/demo

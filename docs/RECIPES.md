@@ -88,11 +88,15 @@ removeUser(user: User): void {
   this.usersResource.update((users) => users.filter((u) => u.id !== user.id));
 
   this.deleteUser.mutate(user).catch((error: unknown) => {
-    const refused = error instanceof HttpErrorResponse && error.status >= 400;
+    const refused = error instanceof HttpErrorResponse && [400, 401, 403, 409, 422].includes(error.status);
     if (wasNeverSent(error) || refused) this.usersResource.update((users) => [...users, user]);
+    else this.usersResource.reload();
   });
 }
 ```
+
+A timeout or a 5xx doesn't tell whether the write was applied, and a 404 means the user is already
+gone: ask the server again.
 
 Restore the failed user, not a snapshot of the list: deletes overlap, and a snapshot would bring
 back users whose delete succeeded. The restored user comes back at the end of the list.
@@ -174,7 +178,30 @@ Pitfalls:
 - **Reset**: a reset only rejects the mutation's own calls; the other mutations' calls stay
   queued.
 - **Several tabs or users**: a queue only orders the writes of one tab. Have the server check a
-  version (`ETag` and `If-Match`).
+  version, as for [late writes](#late-writes).
+
+### Late writes
+
+After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be
+applying the write. The queue lets the next one leave, so the old one can land last and win. No client
+can prevent it: the server has to refuse the older write, as with
+[fencing tokens](https://martin.kleppmann.com/2016/02/08/how-to-do-distributed-locking.html). Over
+HTTP, send the last `ETag` as `If-Match`:
+
+```ts
+private etag = '…'; // from the GET
+
+readonly save = httpMutation<Doc, Doc>(
+  (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc, headers: { 'If-Match': this.etag } }),
+  {
+    concurrency: 'queue',
+    onSuccess: (_doc, _input, { response }) => (this.etag = response?.headers.get('ETag') ?? this.etag),
+  },
+);
+```
+
+A write based on an older version gets a 412. After a lost response, it may be your own write that
+went through: reload before sending again.
 
 ## Autosaving
 
@@ -310,10 +337,11 @@ Queue the writes to the same data, idempotent or not.
 There is no retry option, because whether a write is safe to retry depends on its method and your
 API:
 
-- A 429 or 503 means the server refused the request: retry, after the `Retry-After` delay when
-  there is one.
-- A timeout, a 502 or a 504 may come after the write was applied: send a PUT or DELETE again, but
-  a POST only with an idempotency key (see [the table above](#choosing-settings-by-http-method)).
+- A 429 means the server refused the request: retry, after the `Retry-After` delay when there is one.
+- A timeout or a 5xx may come after the write was applied, even a 503, which
+  [doesn't promise otherwise](https://www.rfc-editor.org/rfc/rfc9110.html#name-503-service-unavailable):
+  send a PUT or DELETE again, but a POST only with an idempotency key (see
+  [the table above](#choosing-settings-by-http-method)).
 
 When retrying inside `mutationFn`, pass the abort signal to the wait between attempts, or a reset
 won't stop the loop. In parallel mode, a retried PUT can overwrite a newer one: in queue mode, the
@@ -321,7 +349,11 @@ next call waits for the retries.
 
 With `httpMutation()`, put the idempotency key in the input, not in the request description: the
 description is built again on every call, so a key generated there changes when the user clicks
-again.
+again. For the same reason, generate it when the form opens, not in the click handler:
+
+- a retry of the same submission sends the same key, even after a 409, which means the first request
+  [is still being processed](https://www.ietf.org/archive/id/draft-ietf-httpapi-idempotency-key-header-09.html);
+- a changed form needs a new key: a server may refuse a known key with other content (422).
 
 ## Submitting a Signal Form
 

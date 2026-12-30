@@ -171,9 +171,9 @@ pitfalls.
 
 A queued call leaves once the callbacks of the call ahead have run, so it can read what they stored.
 
-In queue mode, a call made after a reset still waits for an aborted call in flight to settle, so
-writes stay in order. Pass the abort signal on to the request (the RxJS and HTTP variants do) so
-the queue frees up at once.
+A call made after a reset waits for the aborted call in flight to settle. Pass the abort signal on to
+the request (the RxJS and HTTP variants do) so the queue frees up at once. The aborted write may still
+reach the server after the next one: see [late writes](./RECIPES.md#late-writes).
 
 ## Cancellations
 

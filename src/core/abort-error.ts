@@ -37,7 +37,8 @@ export function markMaybeSent(error: unknown): void {
  * @example
  * ```ts
  * this.deleteUser.mutate(user).catch((error: unknown) => {
- *   const rejectedByServer = error instanceof HttpErrorResponse && error.status >= 400;
+ *   // Not a 5xx: the write may have been applied.
+ *   const rejectedByServer = error instanceof HttpErrorResponse && [400, 401, 403, 409, 422].includes(error.status);
  *   if (wasNeverSent(error) || rejectedByServer) this.users.update((users) => [...users, user]);
  * });
  * ```

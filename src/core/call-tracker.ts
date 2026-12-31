@@ -1,4 +1,4 @@
-import { signal, type DestroyRef, type PendingTasks } from '@angular/core';
+import { computed, signal, untracked, type DestroyRef, type PendingTasks } from '@angular/core';
 import { abortedError } from './abort-error.js';
 import type { ScopeMembership } from './mutation-scope.js';
 
@@ -44,12 +44,19 @@ export function createCallTracker<TInput>(
   let latest: Call<TInput> | undefined;
   let started = 0;
   let stopListeningToDestroy: (() => void) | undefined;
-  const pendingInputs = signal<readonly TInput[]>([], signalOptions);
-  const publishInputs = () => pendingInputs.set(Array.from(activeCalls.keys(), (call) => call.input));
+  // Every insertion, deletion and non-empty clear changes the size. Reading isPending()
+  // never needs to copy the active inputs.
+  const pendingCount = signal(0);
+  const pendingInputs = computed<readonly TInput[]>(() => {
+    pendingCount();
+    return Array.from(activeCalls.keys(), (call) => call.input);
+  }, signalOptions);
 
   function onActiveCallsChanged(): void {
-    publishInputs();
+    pendingCount.set(activeCalls.size);
     if (activeCalls.size === 0) {
+      // Drop the last cached snapshot even if the caller stops reading the list.
+      untracked(pendingInputs);
       stopListeningToDestroy?.();
       stopListeningToDestroy = undefined;
     } else {
@@ -78,7 +85,8 @@ export function createCallTracker<TInput>(
   }
 
   return {
-    pendingInputs: pendingInputs.asReadonly(),
+    pendingInputs,
+    pendingCount: pendingCount.asReadonly(),
     start(input: TInput): Call<TInput> {
       const controller = new AbortController();
       const removeTask = pendingTasks.add();

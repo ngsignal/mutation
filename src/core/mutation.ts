@@ -95,7 +95,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   const gate = createConcurrencyGate(options.concurrency);
   const calls = createCallTracker<TInput>(pendingTasks, destroyRef, reset, named('pendingInputs'), scope);
   const views = openCallChannel(calls.pendingInputs, calls.pendingCalls);
-  const isPending = computed(() => calls.pendingInputs().length > 0, named('isPending'));
+  const isPending = computed(() => calls.pendingCount() > 0, named('isPending'));
 
   // Also runs on destroy. Back to idle before aborting, so a call that an abort listener starts keeps its state.
   function reset(): void {

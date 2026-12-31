@@ -1,12 +1,14 @@
 // Release notes of the package.json version, built from its CHANGELOG.md section.
 //   node scripts/release-notes.mjs           prints them
-//   node scripts/release-notes.mjs --draft   opens a draft GitHub release with them (needs `gh`)
+//   node scripts/release-notes.mjs --draft   opens a draft GitHub release with them, plus the list of
+//                                            merged pull requests (needs `gh`)
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 
-const REPO = 'https://github.com/ngsignal/mutation';
+const SLUG = 'ngsignal/mutation';
+const REPO = `https://github.com/${SLUG}`;
 const DEMO = 'https://ngsignal.github.io/mutation/';
 const { name, version } = JSON.parse(read('package.json'));
 const tag = `v${version}`;
@@ -67,9 +69,30 @@ const notes = [
   links.join(' · '),
 ].join('\n\n');
 
+// GitHub's own "What's Changed" list, which also credits new contributors. Folded: it includes the
+// pull requests that change nothing for users.
+function pullRequests() {
+  const fields = { tag_name: tag, target_commitish: 'main', previous_tag_name: `v${previous}` };
+  const args = Object.entries(fields).flatMap(([key, value]) => ['-f', `${key}=${value}`]);
+  const endpoint = `repos/${SLUG}/releases/generate-notes`;
+  const generated = execFileSync('gh', ['api', endpoint, ...args, '--jq', '.body'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  const list = generated
+    .replace(/<!--[^]*?-->/g, '')
+    .replace(/^## What's Changed$/m, '')
+    // Already linked above as "Full diff".
+    .replace(/^\*\*Full Changelog\*\*:.*$/m, '')
+    .trim();
+  if (!list) return '';
+  return `\n\n<details>\n<summary>All pull requests</summary>\n\n${list}\n\n</details>`;
+}
+
 if (process.argv.includes('--draft')) {
+  const body = `${notes}${pullRequests()}\n`;
   execFileSync('gh', ['release', 'create', tag, '--draft', '--title', tag, '--notes-file', '-'], {
-    input: `${notes}\n`,
+    input: body,
     stdio: ['pipe', 'inherit', 'inherit'],
   });
 } else {

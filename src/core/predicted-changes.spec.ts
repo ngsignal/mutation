@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type FakeSource, type User } from '../testing/predicted';
 import { mutation } from './mutation';
 import { predictedResource } from './predicted';
@@ -282,8 +282,8 @@ describe('properties', () => {
     .map((ids) => ids.map((id) => ({ id, name: `user ${id}` })));
   const idArb = fc.constantFrom('a', 'b', 'c', 'd', 'e', 'z');
 
-  it('returns the very same list when a pending call changes nothing', () => {
-    fc.assert(
+  it('returns the very same list when a pending call changes nothing', async () => {
+    await fc.assert(
       fc.property(usersArb, idArb, fc.constantFrom('insert', 'update', 'remove'), (list, id, kind) => {
         fc.pre(kind === 'insert' ? list.some((user) => user.id === id) : !list.some((user) => user.id === id));
         const { source } = fakeSource(resolved(list));
@@ -298,8 +298,8 @@ describe('properties', () => {
     );
   });
 
-  it('changes only the entity of the key, and never duplicates a key', () => {
-    fc.assert(
+  it('changes only the entity of the key, and never duplicates a key', async () => {
+    await fc.assert(
       fc.property(usersArb, idArb, fc.constantFrom('insert', 'update', 'remove'), (list, id, kind) => {
         const { source } = fakeSource(resolved(list));
         const m = controlledMutation<User>();

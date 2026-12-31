@@ -3,7 +3,7 @@ import {
   createEnvironmentInjector,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
 import { spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
 import { wasNeverSent } from './abort-error';

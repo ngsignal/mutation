@@ -5,7 +5,7 @@ import {
 } from '@angular/core';
 import { SIGNAL } from '@angular/core/primitives/signals';
 import { TestBed } from '@angular/core/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
 import {
   abortedAfterSettling,

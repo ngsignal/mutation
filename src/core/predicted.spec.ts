@@ -11,7 +11,7 @@ import {
   signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
 import { createDeferred, nextTask } from '../testing/mutation';
 import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type FakeSource, type User } from '../testing/predicted';

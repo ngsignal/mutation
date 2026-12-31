@@ -2,7 +2,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { Subject } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { httpMutation } from '../http/http-mutation';

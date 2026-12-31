@@ -24,7 +24,9 @@ export function createHttpResponseState(debugName: string | undefined) {
   const headers = signal<HttpHeaders | undefined>(undefined, named('headers'));
   let generation = 0;
 
+  /** Empties the signals. A request sent before no longer writes them. */
   function clear(): void {
+    generation++;
     uploadProgress.set(undefined);
     downloadProgress.set(undefined);
     statusCode.set(undefined);
@@ -58,14 +60,10 @@ export function createHttpResponseState(debugName: string | undefined) {
       headers: headers.asReadonly(),
     },
     clear,
-    /**
-     * Clears the signals for a new request. The returned observer always fills `context`, and
-     * writes the signals until a newer request starts.
-     */
-    startCall(context: HttpCallContext): PartialObserver<HttpEvent<unknown>> {
-      const callGeneration = ++generation;
+    /** Observes a request: always fills its `context`, and writes the signals until the next `clear()`. */
+    recorder(context: HttpCallContext): PartialObserver<HttpEvent<unknown>> {
+      const callGeneration = generation;
       const isCurrent = () => callGeneration === generation;
-      clear();
       return {
         next: (event) => {
           if (event.type === HttpEventType.Response) context.response = event;

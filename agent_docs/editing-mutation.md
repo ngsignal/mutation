@@ -75,7 +75,7 @@ mode and never unlocks a gate.
   the next request reads what they stored. A tail always settles, so a failure never
   blocks the queue, and `reset()` doesn't clear it. The gate wraps `adapter.run`, so `request()` runs
   when the call leaves the queue.
-- **`'queue-latest'`** (`singleWaitingSlot`, a decorator over a queue gate). It counts the calls in
+- **`'queue-latest'`** (`singleWaitingSlot`, over a queue of its own). It counts the calls in
   line, per key, and decrements before `mutation()` resumes the caller, so the head of the line is
   never replaced. A line is deleted once empty, like a queue's tail. With a `debounce`, every call
   waits, the first one too, from a timer started at `mutate()`; the abort is checked again after it.

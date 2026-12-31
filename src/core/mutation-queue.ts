@@ -1,6 +1,7 @@
 import type { MutationQueue } from './mutation.types.js';
 
-interface QueuedCall {
+/** What a queue knows of a call. */
+export interface QueuedCall {
   readonly abortSignal: AbortSignal;
   /** Resolves once the call has settled and run its callbacks. */
   readonly finished: Promise<void>;

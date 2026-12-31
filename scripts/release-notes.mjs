@@ -11,10 +11,12 @@ const DEMO = 'https://ngsignal.github.io/mutation/';
 const { name, version } = JSON.parse(read('package.json'));
 const tag = `v${version}`;
 
+// The optional capture is a qualifier: "Feature (experimental):", "**Breaking (types only):**".
+const BREAKING = { title: '⚠️ Breaking changes', prefix: /^\*\*Breaking(?: \(([^)]+)\))?:\*\*\s*/ };
 const GROUPS = [
-  { title: '⚠️ Breaking changes', prefix: /^\*\*Breaking:\*\*\s*/ },
-  { title: '✨ Features', prefix: /^Feature(?: \((experimental)\))?:\s*/ },
-  { title: '🐛 Fixes', prefix: /^Fix:\s*/ },
+  BREAKING,
+  { title: '✨ Features', prefix: /^Feature(?: \(([^)]+)\))?:\s*/ },
+  { title: '🐛 Fixes', prefix: /^Fix(?: \(([^)]+)\))?:\s*/ },
   { title: '📚 Docs', prefix: /^Docs:\s*/ },
   { title: '🔧 Other', prefix: /^(?:(?:Package|Internal):\s*)?/ },
 ];
@@ -43,8 +45,9 @@ const byGroup = Map.groupBy(entries, (entry) => GROUPS.find(({ prefix }) => pref
 
 const changes = GROUPS.filter((group) => byGroup.has(group)).map((group) => {
   const items = byGroup.get(group).map((entry) => {
-    const experimental = group.prefix.exec(entry)[1] ? '_(experimental)_ ' : '';
-    return `- ${experimental}${capitalize(entry.replace(group.prefix, ''))}`;
+    const qualifier = group.prefix.exec(entry)[1];
+    const text = capitalize(entry.replace(group.prefix, ''));
+    return qualifier ? `- _(${qualifier})_ ${text}` : `- ${text}`;
   });
   return `## ${group.title}\n\n${items.join('\n')}`;
 });
@@ -56,6 +59,9 @@ const links = [
 ].filter(Boolean);
 
 const notes = [
+  // A comment, so a forgotten introduction doesn't show in the published release.
+  '<!-- Introduction: what this release brings, in a bold sentence and a short snippet. -->',
+  ...(byGroup.has(BREAKING) ? [] : ['No breaking change.']),
   ...changes,
   `## 📦 Install\n\n\`\`\`bash\nnpm install ${name}@${version}\n\`\`\``,
   links.join(' · '),

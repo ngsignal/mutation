@@ -6,6 +6,7 @@ import { TestBed } from '@angular/core/testing';
 import * as fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
 import { spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
+import { describeOutcome } from '../testing/queue-run';
 import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
 import type { MutationOptions, QueueLatestConcurrency } from './mutation.types';
@@ -778,6 +779,38 @@ describe("concurrency: { mode: 'queue-latest', key }", () => {
       succeed: (label: string) => saves.get(label)?.resolve(`saved ${label}`),
     };
   }
+
+  it('preserves sends and outcomes when document keys are renamed or independent edits are removed', async () => {
+    async function run(ids: number[], key: (id: number) => string | number) {
+      const sent: number[] = [];
+      const save = createMutation<number, number>({
+        concurrency: { mode: 'queue-latest', key },
+        mutationFn: async (id) => {
+          sent.push(id);
+          return id;
+        },
+      });
+      const results = await Promise.allSettled(ids.map((id) => save.mutate(id)));
+      return { sent, outcomes: results.map(describeOutcome) };
+    }
+
+    const edits = fc.array(fc.constantFrom('A', 'B', 'C', 'D'), { minLength: 1, maxLength: 20 });
+    await fc.assert(
+      fc.asyncProperty(edits, async (docs) => {
+        const ids = docs.map((_, id) => id);
+        const original = await run(ids, (id) => docs[id]);
+        // Either sign of zero names B. The number 1 and the string '1' name different documents.
+        const renamed = await run(ids, (id) => ({ A: NaN, B: id % 2 ? -0 : 0, C: 1, D: '1' })[docs[id]]);
+        expect(renamed).toEqual(original);
+
+        const isA = (id: number) => docs[id] === 'A';
+        const alone = await run(ids.filter(isA), () => 'A');
+        expect(original.sent.filter(isA)).toEqual(alone.sent);
+        expect(original.outcomes.filter((_, id) => isA(id))).toEqual(alone.outcomes);
+      }),
+      { examples: [[['A', 'A', 'A']], [['B', 'B', 'B', 'C', 'D', 'C', 'D']]] },
+    );
+  });
 
   it('replaces a waiting call by one with the same key only, and sends other keys at once', async () => {
     const { save, started, edit, succeed } = createSharedAutosave();

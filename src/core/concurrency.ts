@@ -139,23 +139,15 @@ function startDelay<T>(ms: number, abortSignal: AbortSignal, task: () => Promise
 }
 
 function createDropGate<TInput>(): ConcurrencyGate<TInput> {
-  let locked = false;
   let holder: AbortSignal | undefined;
   return {
-    admit() {
-      if (locked) {
-        return false;
-      }
-      locked = true;
-      return true;
-    },
+    admit: () => holder === undefined,
     run(task, { abortSignal }) {
       holder = abortSignal;
       // An aborted call that settles later must not unlock a newer call: only the holder can.
       const unlock = () => {
         if (holder === abortSignal) {
           holder = undefined;
-          locked = false;
         }
       };
       abortSignal.addEventListener('abort', unlock);

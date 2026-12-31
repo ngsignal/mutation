@@ -17,6 +17,28 @@ describe('pendingInputs()', () => {
     expect(m.pendingInputs()).toEqual([]);
   });
 
+  it('refreshes a cached list when its length returns to the same value between reads', async () => {
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const m = createMutation<string, string>({ mutationFn: sequencedMutationFn(first, second) });
+    const read = computed(() => m.pendingInputs());
+    const a = m.mutate('a');
+    const before = read();
+    const b = m.mutate('b');
+    first.resolve('A');
+    await a;
+
+    expect(m.isPending()).toBe(true);
+    expect(before).toEqual(['a']);
+    expect(read()).toEqual(['b']);
+    expect(read()).toBe(m.pendingInputs());
+
+    second.resolve('B');
+    await b;
+    expect(m.isPending()).toBe(false);
+    expect(read()).toEqual([]);
+  });
+
   it('types its items as TInput', () => {
     const m = createMutation<number, string>({ mutationFn: () => Promise.resolve('ok') });
 

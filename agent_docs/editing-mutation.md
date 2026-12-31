@@ -69,16 +69,15 @@ Each mode is a `ConcurrencyGate`: `admit()` before a call starts, `run()` around
 frees what it holds by itself, when the call settles or aborts: `mutation()` never branches on the
 mode and never unlocks a gate.
 
-- **Queue** (`createQueueGate`). One tail per key, deleted once it drains. A call without a key is a
-  barrier: it waits for every tail, and keyed calls wait for it. With one tail or none, no
-  `Promise.all`. A tail settles with the write and once `call.finished` resolves, after the callbacks:
-  the next request reads what they stored. A tail always settles, so a failure never
-  blocks the queue, and `reset()` doesn't clear it. The gate wraps `adapter.run`, so `request()` runs
-  when the call leaves the queue.
-- **`'queue-latest'`** (`singleWaitingSlot`, over a queue of its own). It counts the calls in
-  line, per key, and decrements before `mutation()` resumes the caller, so the head of the line is
-  never replaced. A line is deleted once empty, like a queue's tail. With a `debounce`, every call
-  waits, the first one too, from a timer started at `mutate()`; the abort is checked again after it.
+- **Queues** (`createWriteQueue`). An explicit list of the calls, in call order: no promise chain.
+  `sendableTurns()` is the whole rule, a pure function: a call waits for those ahead with its key, and
+  a call without a key is a barrier. Test the rule there, and the effects through `mutate()`.
+  A call leaves the list once the write has settled and `call.finished` resolved, after the callbacks:
+  the next request reads what they stored. A call aborted while waiting leaves at once, one in flight
+  only when its write settles. The gate wraps `adapter.run`, so `request()` runs when the call leaves.
+- **`'queue-latest'`** is a queue of its own with `keepsLatest`. A call that has to wait, or with a
+  `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
+  so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
   `mutate()` again. Only the call holding the lock can unlock it.
 

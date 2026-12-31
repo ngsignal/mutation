@@ -1,3 +1,4 @@
+import { neverSentError } from './abort-error.js';
 import type { MutationQueue } from './mutation.types.js';
 
 /** What a queue knows of a call. */
@@ -5,19 +6,32 @@ export interface QueuedCall {
   readonly abortSignal: AbortSignal;
   /** Resolves once the call has settled and run its callbacks. */
   readonly finished: Promise<void>;
+  /** Aborts this call alone, before it runs. */
+  abort(reason: unknown): void;
+}
+
+/** A call's place in a queue. It leaves once settled, callbacks included, or aborted while waiting. */
+export interface Turn {
+  readonly key: unknown;
+  readonly phase: 'delayed' | 'waiting' | 'sent' | 'settled';
+}
+
+export interface QueueSettings {
+  /** How long a call waits after `mutate()`, even with nothing ahead. */
+  readonly debounce: number;
+  /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
+  readonly keepsLatest: boolean;
 }
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
 export interface WriteQueue {
-  /** The last call queued under each key, removed once it settles: a key never outlives its calls. */
-  readonly tails: ReadonlyMap<unknown, Promise<unknown>>;
+  /** In call order. */
+  readonly turns: ReadonlySet<Turn>;
   /**
-   * Runs `task` once every call queued before it under `key` has settled and run its callbacks, so it
-   * can read what they stored, e.g. an id or an `ETag`. A call without a key
-   * (`undefined`) is a barrier: it waits for the calls of every key, and every call queued after
-   * it waits for it. Aborting a waiting call rejects only at its turn: `mutate()` rejects at once.
+   * Runs `task` once `sendableTurns()` lets it leave: the calls ahead have settled and run their
+   * callbacks, so it can read what they stored, e.g. an id or an `ETag`.
    */
-  run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall): Promise<T>;
+  run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, settings?: QueueSettings): Promise<T>;
 }
 
 /**
@@ -51,29 +65,127 @@ export function writeQueueOf(queue: MutationQueue): WriteQueue {
   return queue as unknown as WriteQueue;
 }
 
-/** Settles once every tail has: the tails never reject. One tail or none takes no extra microtask. */
-function allSettled(tails: readonly (Promise<unknown> | undefined)[]): Promise<unknown> {
-  const pending = tails.filter((tail) => tail !== undefined);
-  return pending.length > 1 ? Promise.all(pending) : (pending[0] ?? Promise.resolve());
+/**
+ * The rule of a queue: a call waits for those ahead with its key. A call without a key (`undefined`)
+ * is a barrier: it waits for every call ahead, and every call behind waits for it.
+ */
+export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
+  const sendable: T[] = [];
+  const keysAhead = new Set<unknown>();
+  for (const turn of turns) {
+    const isBarrier = turn.key === undefined;
+    const isBlocked = isBarrier ? keysAhead.size > 0 : keysAhead.has(turn.key);
+    if (turn.phase === 'waiting' && !isBlocked) {
+      sendable.push(turn);
+    }
+    if (isBarrier) {
+      break;
+    }
+    keysAhead.add(turn.key);
+  }
+  return sendable;
 }
 
+interface QueuedTurn extends Turn {
+  phase: Turn['phase'];
+  readonly isReplaceable: boolean;
+  readonly call: QueuedCall;
+  send(): void;
+}
+
+const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
+
 export function createWriteQueue(): WriteQueue {
-  const tails = new Map<unknown, Promise<unknown>>();
-  return {
-    tails,
-    run<T>(key: unknown, task: () => Promise<T>, { abortSignal, finished }: QueuedCall): Promise<T> {
-      const ahead = key === undefined ? Array.from(tails.values()) : [tails.get(undefined), tails.get(key)];
-      // A call aborted while waiting never runs, but keeps its turn: writes stay in order.
-      const call = allSettled(ahead).then(() => (abortSignal.aborted ? Promise.reject(abortSignal.reason) : task()));
-      // An aborted call finishes at once, but its write may still be on its way: wait for both.
-      const tail = call.catch(() => undefined).then(() => finished);
-      tails.set(key, tail);
-      void tail.then(() => {
-        if (tails.get(key) === tail) {
-          tails.delete(key);
+  const turns = new Set<QueuedTurn>();
+  let isSendScheduled = false;
+
+  function scheduleSend(): void {
+    if (isSendScheduled) {
+      return;
+    }
+    isSendScheduled = true;
+    queueMicrotask(() => {
+      isSendScheduled = false;
+      for (const turn of sendableTurns(turns)) {
+        // A call sent just before may have aborted this one.
+        if (turns.has(turn)) {
+          turn.send();
         }
+      }
+    });
+  }
+
+  function leave(turn: QueuedTurn): void {
+    turns.delete(turn);
+    scheduleSend();
+  }
+
+  /** Whether a call of `key` is still waiting or in flight: once settled, a callback's call is the next head. */
+  function isKeyBusy(key: unknown): boolean {
+    return Array.from(turns).some((turn) => turn.key === key && turn.phase !== 'settled');
+  }
+
+  function replaceWaiting(key: unknown): void {
+    for (const turn of turns) {
+      if (turn.key === key && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting')) {
+        turn.call.abort(neverSentError('Replaced'));
+      }
+    }
+  }
+
+  return {
+    turns,
+    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest }: QueueSettings = IN_ORDER): Promise<T> {
+      const { abortSignal, finished } = call;
+      // `key()` may have reset the mutation.
+      if (abortSignal.aborted) {
+        return Promise.reject(abortSignal.reason);
+      }
+      const isReplaceable = keepsLatest && (debounce > 0 || isKeyBusy(key));
+      if (isReplaceable) {
+        replaceWaiting(key);
+      }
+      return new Promise<T>((resolve, reject) => {
+        const turn: QueuedTurn = {
+          key,
+          call,
+          isReplaceable,
+          phase: debounce > 0 ? 'delayed' : 'waiting',
+          send() {
+            turn.phase = 'sent';
+            abortSignal.removeEventListener('abort', cancel);
+            const response = callAsPromise(task);
+            const onSettled = () => {
+              turn.phase = 'settled';
+              // An aborted call finishes at once, but its write may still be on its way: wait for both.
+              void finished.then(() => leave(turn));
+            };
+            response.then(onSettled, onSettled);
+            resolve(response);
+          },
+        };
+        const elapsed = () => {
+          turn.phase = 'waiting';
+          scheduleSend();
+        };
+        const timer = debounce > 0 ? setTimeout(elapsed, debounce) : undefined;
+        function cancel(): void {
+          clearTimeout(timer);
+          leave(turn);
+          reject(abortSignal.reason);
+        }
+        abortSignal.addEventListener('abort', cancel, { once: true });
+        turns.add(turn);
+        scheduleSend();
       });
-      return call;
     },
   };
+}
+
+export function callAsPromise<T>(task: () => Promise<T>): Promise<T> {
+  try {
+    return task();
+  } catch (error) {
+    return Promise.reject(error);
+  }
 }

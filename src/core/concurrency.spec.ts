@@ -595,6 +595,23 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     expect(started).toEqual([]);
   });
 
+  it('starts no timer for a call whose key() resets the mutation', async () => {
+    const { save, started } = createDebouncedAutosave({
+      concurrency: {
+        mode: 'queue-latest',
+        debounce: 300,
+        key: (doc) => {
+          save.reset();
+          return doc;
+        },
+      },
+    });
+
+    await expect(save.mutate('a')).rejects.toMatchObject({ message: 'NotStarted' });
+    await vi.advanceTimersByTimeAsync(300);
+    expect(started).toEqual([]);
+  });
+
   it('leaves no timer behind for a call reset during its delay', async () => {
     const { save } = createDebouncedAutosave();
 

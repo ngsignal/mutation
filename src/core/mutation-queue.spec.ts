@@ -11,7 +11,7 @@ import { createDeferred, createMutation, nextTask } from '../testing/mutation';
 import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, stepsArb, wronglyStarted } from '../testing/queue-run';
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
-import { mutationQueue, writeQueueOf } from './mutation-queue';
+import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
 
 let httpTesting: HttpTestingController;
 
@@ -311,6 +311,45 @@ describe('mutationQueue() with a key', () => {
     expect(writes.started).toEqual(['A:1', 'B:1', 'archive A:1']);
   });
 
+  it('never sends a call that the one leaving with it resets', async () => {
+    const concurrency = { queue: mutationQueue(), key: (id: string) => id };
+    const writes = manualWrites();
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const remove = createMutation<string, string>({
+      mutationFn: (id) => {
+        save.reset();
+        return Promise.resolve(id);
+      },
+      concurrency,
+    });
+
+    const removal = remove.mutate('A');
+    const cancelled = save.mutate('B');
+
+    await expect(cancelled).rejects.toMatchObject({ message: 'NotStarted' });
+    await expect(removal).resolves.toBe('A');
+    expect(writes.started).toEqual([]);
+  });
+
+  it('waits no longer for a call without a key once that call is reset', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const save = createMutation<Draft, string>({
+      mutationFn: (draft) => writes.mutationFn(label(draft)),
+      concurrency: { queue, key: byDoc },
+    });
+    const clear = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+
+    void save.mutate({ docId: 'A', content: '1' });
+    void clear.mutate('clear');
+    void save.mutate({ docId: 'B', content: '1' });
+    await nextTask();
+    clear.reset();
+    await nextTask();
+
+    expect(writes.started).toEqual(['A:1', 'B:1']);
+  });
+
   it('forgets a key once its calls have settled', async () => {
     const queue = mutationQueue();
     const writes = manualWrites();
@@ -322,7 +361,7 @@ describe('mutationQueue() with a key', () => {
     const firstSave = save.mutate({ docId: 'A', content: '1' });
     const secondSave = save.mutate({ docId: 'A', content: '2' });
     await nextTask();
-    expect(writeQueueOf(queue).tails.size).toBe(1);
+    expect(writeQueueOf(queue).turns.size).toBe(2);
 
     writes.resolve('A:1');
     await firstSave;
@@ -331,7 +370,7 @@ describe('mutationQueue() with a key', () => {
     await secondSave;
     await nextTask();
 
-    expect(writeQueueOf(queue).tails.size).toBe(0);
+    expect(writeQueueOf(queue).turns.size).toBe(0);
   });
 
   it('runs a call without a key once the calls of every key ahead of it have settled', async () => {
@@ -402,7 +441,7 @@ describe('mutationQueue() with a key', () => {
     await removeAllCall;
     await nextTask();
 
-    expect(writeQueueOf(queue).tails.size).toBe(0);
+    expect(writeQueueOf(queue).turns.size).toBe(0);
   });
 
   it("types the key's argument as the mutation's input", () => {
@@ -423,6 +462,31 @@ describe('mutationQueue() with a key', () => {
       // @ts-expect-error a key is a string or a number
       concurrency: { queue, key: (draft) => draft },
     });
+  });
+});
+
+describe('sendableTurns()', () => {
+  // One word per call, in call order: its key ('*' for none), then '!' once sent, '?' during its debounce.
+  const turn = (word: string): Turn & { word: string } => ({
+    word,
+    key: word.startsWith('*') ? undefined : word[0],
+    phase: word.endsWith('!') ? 'sent' : word.endsWith('?') ? 'delayed' : 'waiting',
+  });
+
+  it.each([
+    ['', ''],
+    ['A', 'A'],
+    ['A A B', 'A B'],
+    ['A! A B', 'B'],
+    ['A! *', ''],
+    ['* A', '*'],
+    ['A! * A B', ''],
+    ['*! A *', ''],
+    ['A? B', 'B'],
+  ])("of '%s' are '%s'", (queue, sendable) => {
+    const turns = queue.split(' ').filter(Boolean).map(turn);
+
+    expect(sendableTurns(turns).map(({ word }) => word).join(' ')).toBe(sendable);
   });
 });
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: a call without a key, reset or replaced while it waits in a queue, no longer holds the calls behind it.
+- Fix: an autosave replaced in `'queue-latest'` no longer stays in memory until the save in flight settles.
+
 ## 0.15.0
 
 - Feature: `concurrency: { mode: 'queue-latest', key: (doc) => doc.id }`, with or without a `debounce`:

@@ -160,10 +160,15 @@ What happens to a second call while one is still in flight:
 | `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must leave in order (reordering a list) |
 | `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
 | `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
+| `{ mode: 'queue-latest', debounce, maxWait }` | Bounds the debounce from the first waiting edit per key. A write in flight still goes first. | Continuous typing |
 | `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
+
+`maxWait` must be between `debounce` (default 0) and 2³¹ - 1 ms, otherwise creation throws a
+`RangeError`. Sending or cancelling the waiting edit with `reset()` clears its deadline. With
+zero debounce there is no delay to bound. Omitting `maxWait` keeps the original debounce behavior.
 
 In every mode, the state signals follow the latest call of the mutation itself. Shared queues work
 the same with the three functions: see

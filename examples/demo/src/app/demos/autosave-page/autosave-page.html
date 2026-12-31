@@ -2,7 +2,9 @@
   Saving a document on every keystroke. Each save carries the whole document (a
   <code>PUT</code>), so only the latest version matters: <code>concurrency: 'queue-latest'</code>
   keeps the saves in order and skips the versions overtaken while a save is in flight. With a
-  <code>debounce</code>, a save also waits for a pause in typing. With a <code>key</code>, one
+  <code>debounce</code>, a save also waits for a pause in typing. Try 1000 ms and keep typing.
+  After three seconds, <code>maxWait</code> makes the latest draft ready even without a pause.
+  It still waits for the previous save. With a <code>key</code>, one
   mutation saves several documents, each at its own pace.
   <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/autosave-page/autosave-demo.ts">Source</a>
 </p>

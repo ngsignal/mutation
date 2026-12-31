@@ -27,6 +27,7 @@ export class AutosaveDemo implements OnInit {
         concurrency: {
           mode: 'queue-latest',
           debounce: this.debounce(),
+          maxWait: 3000,
           key: (draft) => draft.docId,
         },
         injector: this.injector,

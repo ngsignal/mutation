@@ -30,7 +30,7 @@ export function createConcurrencyGate<TInput>(
       return { admit: () => true, run: (task) => task() };
     default:
       if ('mode' in concurrency) {
-        return createQueueLatestGate(concurrency.debounce, concurrency.key);
+        return createQueueLatestGate(concurrency.debounce, concurrency.key, concurrency.maxWait);
       }
       return 'key' in concurrency
         ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
@@ -53,16 +53,24 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 /** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key. */
-function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unknown = noKey): ConcurrencyGate<TInput> {
+function createQueueLatestGate<TInput>(
+  debounce = 0,
+  key: (input: TInput) => unknown = noKey,
+  maxWait?: number,
+): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
-  return singleWaitingSlot(createWriteQueue(), debounce, key);
+  if (maxWait !== undefined && !(maxWait >= debounce && maxWait <= MAX_TIMER_DELAY)) {
+    throw new RangeError(`maxWait must be between debounce and ${MAX_TIMER_DELAY} milliseconds, got ${maxWait}`);
+  }
+  return singleWaitingSlot(createWriteQueue(), debounce, key, maxWait);
 }
 
 interface WaitingCall<TInput> {
   readonly call: GateCall<TInput>;
+  readonly deadline: number | undefined;
   readonly sendIfReady: () => void;
 }
 
@@ -74,6 +82,7 @@ function singleWaitingSlot<TInput>(
   queue: WriteQueue,
   debounce: number,
   key: (input: TInput) => unknown,
+  maxWait: number | undefined,
 ): ConcurrencyGate<TInput> {
   const running = new Set<unknown>();
   const waiting = new Map<unknown, WaitingCall<TInput>>();
@@ -101,13 +110,18 @@ function singleWaitingSlot<TInput>(
       const id = key(call.input);
       // The key selector may have reset the mutation before we could listen for abort.
       if (call.abortSignal.aborted) return Promise.reject(call.abortSignal.reason);
-      if (!debounce && !running.has(id)) {
+      // A replacement inherits the first waiting edit's deadline, even behind a slow save.
+      const previous = waiting.get(id);
+      const now = maxWait === undefined ? 0 : performance.now();
+      const deadline = maxWait === undefined ? undefined : (previous?.deadline ?? now + maxWait);
+      const delay = deadline === undefined ? debounce : Math.min(debounce, Math.max(0, deadline - now));
+      previous?.call.abort(neverSentError('Replaced'));
+      if (!delay && !running.has(id)) {
         return send(id, task, call);
       }
 
-      waiting.get(id)?.call.abort(neverSentError('Replaced'));
       return new Promise<T>((resolve, reject) => {
-        let ready = !debounce;
+        let ready = !delay;
         const sendIfReady = () => {
           if (!ready || running.has(id) || call.abortSignal.aborted) return;
           waiting.delete(id);
@@ -120,13 +134,13 @@ function singleWaitingSlot<TInput>(
           ready = true;
           queueMicrotask(sendIfReady);
         };
-        const timer = debounce ? setTimeout(elapsed, debounce) : undefined;
+        const timer = delay ? setTimeout(elapsed, delay) : undefined;
         function cancel() {
           clearTimeout(timer);
           waiting.delete(id);
           reject(call.abortSignal.reason);
         }
-        waiting.set(id, { call, sendIfReady });
+        waiting.set(id, { call, deadline, sendIfReady });
         call.abortSignal.addEventListener('abort', cancel, { once: true });
       });
     },

@@ -31,6 +31,11 @@ export interface QueueLatestConcurrency<TInput = unknown> {
    */
   readonly debounce?: number;
   /**
+   * Cap the debounce delay from the first waiting edit per key, in milliseconds. Must be at
+   * least debounce and at most 2^31 - 1. An in-flight write still has to finish first.
+   */
+  readonly maxWait?: number;
+  /**
    * The key of a call, e.g. the id of the document it saves: a call only replaces, and only waits
    * for, the calls of its own key. Without it, a call replaces the waiting one whatever it saves.
    */

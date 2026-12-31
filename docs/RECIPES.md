@@ -269,6 +269,16 @@ overlaps the save in flight: a call leaves once both are over. Prefer it to a de
 `mutate()` (`debounceTime()`): the call is pending from the first keystroke, so `isPending()`, a
 [leave-the-page guard](#leaving-a-page-while-writes-are-pending) and SSR see the edit not saved yet.
 
+If typing never pauses for 500 ms, a debounce alone can keep postponing a save. To make
+the latest draft ready after at most five seconds of editing, use:
+
+```ts
+concurrency: { mode: 'queue-latest', debounce: 500, maxWait: 5000 },
+```
+
+The deadline starts with the first waiting edit per document. It bounds the debounce only.
+If the previous request is still in flight, the newest draft waits for it.
+
 One mutation can save every row of a list, each row with its own delay and its own waiting call:
 
 ```ts

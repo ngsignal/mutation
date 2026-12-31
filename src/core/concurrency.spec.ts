@@ -525,6 +525,71 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     return { save, started: server.started, succeed: server.succeed, fail: server.fail };
   }
 
+  it('bounds continuous typing per key and starts a fresh deadline after sending', async () => {
+    const { save, started, succeed } = createDebouncedAutosave({
+      concurrency: { mode: 'queue-latest', debounce: 300, maxWait: 500, key: (doc) => doc[0] },
+    });
+    void save.mutate('A1');
+    await vi.advanceTimersByTimeAsync(200);
+    void save.mutate('A2');
+    void save.mutate('B1');
+    await vi.advanceTimersByTimeAsync(200);
+    void save.mutate('A3');
+    void save.mutate('B2');
+    await vi.advanceTimersByTimeAsync(99);
+    expect(started).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(started).toEqual(['A3']);
+    succeed('A3');
+    await vi.advanceTimersByTimeAsync(0);
+    void save.mutate('A4');
+    await vi.advanceTimersByTimeAsync(200);
+    expect(started).toEqual(['A3', 'B2']);
+    await vi.advanceTimersByTimeAsync(100);
+    expect(started).toEqual(['A3', 'B2', 'A4']);
+    succeed('B2');
+    succeed('A4');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(save.isPending()).toBe(false);
+  });
+
+  it('keeps an expired deadline behind a slow save, even after another replacement', async () => {
+    const { save, started, succeed } = createDebouncedAutosave({
+      concurrency: { mode: 'queue-latest', debounce: 300, maxWait: 500 },
+    });
+    void save.mutate('a');
+    await vi.advanceTimersByTimeAsync(300);
+    void save.mutate('b');
+    await vi.advanceTimersByTimeAsync(600);
+    const c = save.mutate('c');
+    expect(started).toEqual(['a']);
+    succeed('a');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(started).toEqual(['a', 'c']);
+    succeed('c');
+    await expect(c).resolves.toBe('saved c');
+  });
+
+  it('forgets the deadline on reset', async () => {
+    const { save, started, succeed } = createDebouncedAutosave({
+      concurrency: { mode: 'queue-latest', debounce: 300, maxWait: 300 },
+    });
+    void save.mutate('a');
+    await vi.advanceTimersByTimeAsync(250);
+    save.reset();
+    const b = save.mutate('b');
+    await vi.advanceTimersByTimeAsync(299);
+    expect(started).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1);
+    succeed('b');
+    await expect(b).resolves.toBe('saved b');
+  });
+
+  it.each([299, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 31])('rejects a maxWait of %s for a 300 ms debounce', (maxWait) => {
+    expect(() => createDebouncedAutosave({ concurrency: { mode: 'queue-latest', debounce: 300, maxWait } })).toThrow(RangeError);
+  });
+
   it('sends the call debounce ms after its mutate(), pending from the start', async () => {
     const { save, started, succeed } = createDebouncedAutosave();
 

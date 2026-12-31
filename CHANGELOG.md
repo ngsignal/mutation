@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Feature: `maxWait` bounds the debounce of `'queue-latest'` per key during continuous typing.
+  See [Autosaving](./docs/RECIPES.md#autosaving).
+
 ## 0.15.0
 
 - Feature: `concurrency: { mode: 'queue-latest', key: (doc) => doc.id }`, with or without a `debounce`:

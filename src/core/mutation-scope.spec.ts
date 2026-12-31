@@ -12,7 +12,7 @@ import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet, type Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { countDestroyListeners, createDeferred, nextTask, outcomeAfterATask, sequencedMutationFn } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';

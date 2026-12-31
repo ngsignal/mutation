@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { mutationQueue } from '../core/mutation-queue';
 import type { MutationRef } from '../core/mutation.types';
 import { createMutation, nextTask } from './mutation';

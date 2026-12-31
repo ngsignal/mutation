@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.0
 
 - Feature: `concurrency: { mode: 'queue-latest', key: (doc) => doc.id }`, with or without a `debounce`:
   one autosave for several documents, e.g. the rows of a list. Without a key, saving document B

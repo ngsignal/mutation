@@ -61,81 +61,76 @@ function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unk
   return singleWaitingSlot(createWriteQueue(), debounce, key);
 }
 
-/** The calls of one key that haven't settled yet, and the one that waits its turn. */
-interface Line<TInput> {
-  length: number;
-  waiting: GateCall<TInput> | undefined;
+interface WaitingCall<TInput> {
+  readonly call: GateCall<TInput>;
+  readonly sendIfReady: () => void;
 }
 
 /**
- * Gives a queue a single waiting slot per key. A call that would wait takes the slot and replaces the
- * call holding it, which rejects with `'Replaced'` and never runs; a call leaves the slot once sent,
- * so the head of the line is never replaced.
- *
- * With a `debounce`, every call also waits that long after `mutate()`, the first one too: it holds
- * the slot during its delay even when nothing is in flight, so a newer call can replace it. The
- * delay and the slot can't be split into two gates: the delay decides how long a call waits.
+ * Only the head enters the write queue. Replacing a waiting call must leave no link in the
+ * promise chain for the next save to drain, even when the head takes a long time to settle.
  */
 function singleWaitingSlot<TInput>(
   queue: WriteQueue,
   debounce: number,
   key: (input: TInput) => unknown,
 ): ConcurrencyGate<TInput> {
-  // A line is forgotten once empty: a key never outlives its calls.
-  const lines = new Map<unknown, Line<TInput>>();
+  const running = new Set<unknown>();
+  const waiting = new Map<unknown, WaitingCall<TInput>>();
+
+  function send<T>(id: unknown, task: () => Promise<T>, call: GateCall<TInput>): Promise<T> {
+    running.add(id);
+    const turn = queue.run(id, task, call);
+    const release = () => {
+      running.delete(id);
+      waiting.get(id)?.sendIfReady();
+    };
+    // A callback can still replace a waiting save. With no waiter, reserve the next head
+    // immediately, even when two calls follow an awaited save. The queue orders the callbacks.
+    const settled = () => {
+      if (waiting.has(id)) void call.finished.then(release);
+      else running.delete(id);
+    };
+    turn.then(settled, settled);
+    return turn;
+  }
+
   return {
     admit: () => true,
-    run(task, call) {
-      const lineKey = key(call.input);
-      const line = lines.get(lineKey) ?? { length: 0, waiting: undefined };
-      lines.set(lineKey, line);
-      const stopWaiting = () => {
-        if (line.waiting === call) {
-          line.waiting = undefined;
-        }
-      };
-      if (line.length > 0 || debounce > 0) {
-        line.waiting?.abort(neverSentError('Replaced'));
-        line.waiting = call;
-        // A call aborted by reset() or destroy stops waiting: don't keep its input.
-        call.abortSignal.addEventListener('abort', stopWaiting, { once: true });
+    run<T>(task: () => Promise<T>, call: GateCall<TInput>): Promise<T> {
+      const id = key(call.input);
+      // The key selector may have reset the mutation before we could listen for abort.
+      if (call.abortSignal.aborted) return Promise.reject(call.abortSignal.reason);
+      if (!debounce && !running.has(id)) {
+        return send(id, task, call);
       }
-      line.length++;
-      const send = () => {
-        stopWaiting();
-        return task();
-      };
-      // Started here, at mutate(), so the delay overlaps the call in flight.
-      const turn = queue.run(lineKey, debounce > 0 ? startDelay(debounce, call.abortSignal, send) : send, call);
-      // Registered before mutation() awaits `turn`, so the line is shorter when its caller resumes.
-      const leaveLine = () => {
-        line.length--;
-        if (line.length === 0) {
-          lines.delete(lineKey);
+
+      waiting.get(id)?.call.abort(neverSentError('Replaced'));
+      return new Promise<T>((resolve, reject) => {
+        let ready = !debounce;
+        const sendIfReady = () => {
+          if (!ready || running.has(id) || call.abortSignal.aborted) return;
+          waiting.delete(id);
+          call.abortSignal.removeEventListener('abort', cancel);
+          resolve(send(id, task, call));
+        };
+        // Start the delay at mutate(), overlapping the write in flight. A replacement in
+        // the same task as the timer still wins.
+        const elapsed = () => {
+          ready = true;
+          queueMicrotask(sendIfReady);
+        };
+        const timer = debounce ? setTimeout(elapsed, debounce) : undefined;
+        function cancel() {
+          clearTimeout(timer);
+          waiting.delete(id);
+          reject(call.abortSignal.reason);
         }
-      };
-      turn.then(leaveLine, leaveLine);
-      return turn;
+        waiting.set(id, { call, sendIfReady });
+        call.abortSignal.addEventListener('abort', cancel, { once: true });
+      });
     },
   };
-}
-
-/**
- * Starts a `ms` timer now, not when the returned task runs; the task waits for it, then runs `task`.
- * An abort clears the timer, so a queue never waits for an aborted call's delay.
- */
-function startDelay<T>(ms: number, abortSignal: AbortSignal, task: () => Promise<T>): () => Promise<T> {
-  const elapsed = new Promise<void>((resolve) => {
-    const timer = setTimeout(done, ms);
-    abortSignal.addEventListener('abort', done, { once: true });
-    function done() {
-      clearTimeout(timer);
-      abortSignal.removeEventListener('abort', done);
-      resolve();
-    }
-  });
-  // Checked after the timer: a call aborted during its delay, or replaced right after it, is never sent.
-  return () => elapsed.then(() => (abortSignal.aborted ? Promise.reject(abortSignal.reason) : task()));
 }
 
 function createDropGate<TInput>(): ConcurrencyGate<TInput> {

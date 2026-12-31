@@ -418,6 +418,28 @@ describe("concurrency: 'queue-latest'", () => {
     expect(onSettled.mock.calls.map(([, , doc]) => doc)).toEqual(['a', 'c']);
   });
 
+  it('lets the success callback replace the last of a burst before it leaves', async () => {
+    const { server, save } = createAutosave({
+      onSuccess: (_, doc) => {
+        if (doc === 'first') void save.mutate('final');
+      },
+    });
+    const first = save.mutate('first');
+    await nextTask();
+    const burst = Array.from({ length: 100 }, (_, i) => save.mutate(String(i)));
+    expect(save.pendingInputs()).toEqual(['first', '99']);
+
+    server.succeed('first');
+    await first;
+    const outcomes = await Promise.allSettled(burst);
+    expect(outcomes.every((result) => result.status === 'rejected' && wasNeverSent(result.reason))).toBe(true);
+    await nextTask();
+    expect(server.started).toEqual(['first', 'final']);
+    server.succeed('final');
+    await nextTask();
+    expect(save.isPending()).toBe(false);
+  });
+
   it('sends the latest call even when the call in flight fails', async () => {
     const { server, save } = createAutosave();
 
@@ -592,6 +614,24 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
 
     await expect(a).rejects.toMatchObject({ message: 'NotStarted' });
     await vi.advanceTimersByTimeAsync(300);
+    expect(started).toEqual([]);
+  });
+
+  it('starts no timer if the key selector resets the mutation', async () => {
+    const { save, started } = createDebouncedAutosave({
+      concurrency: {
+        mode: 'queue-latest',
+        debounce: 300,
+        key: (doc) => {
+          save.reset();
+          return doc;
+        },
+      },
+    });
+
+    await expect(save.mutate('a')).rejects.toMatchObject({ message: 'NotStarted' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(vi.getTimerCount()).toBe(0);
     expect(started).toEqual([]);
   });
 

@@ -124,14 +124,11 @@ export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMu
       return hasKey(list, key(entity), key) ? list : [...list, entity];
     },
     commit: (value, { output }, key) => {
-      if (!isEntity(output)) {
-        return undefined;
-      }
-      const list = value as readonly unknown[];
-      const outputKey = key(output);
+      const outputKey = isEntity(output) ? key(output) : undefined;
       if (outputKey === undefined) {
         return undefined;
       }
+      const list = value as readonly unknown[];
       return hasKey(list, outputKey, key) ? list.map((row) => (key(row) === outputKey ? output : row)) : [...list, output];
     },
   });

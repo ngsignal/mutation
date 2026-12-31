@@ -920,6 +920,33 @@ describe("concurrency: { mode: 'queue-latest', key }", () => {
     expect(started).toEqual(['A:1', 'B:1', 'C:1', 'A:3']);
   });
 
+  it('still replaces a waiting call once the call ahead has been sent', async () => {
+    const { started, edit, succeed } = createSharedAutosave();
+    void edit('A', '1');
+    const replaced = edit('A', '2');
+    await nextTask();
+    expect(started).toEqual(['A:1']);
+
+    void edit('A', '3');
+    await expect(replaced).rejects.toMatchObject({ message: 'Replaced' });
+    succeed('A:1');
+    await nextTask();
+
+    expect(started).toEqual(['A:1', 'A:3']);
+  });
+
+  it('reads the key once per call', async () => {
+    const key = vi.fn((draft: Draft) => draft.docId);
+    const save = createMutation<Draft, string>({
+      mutationFn: () => Promise.resolve('ok'),
+      concurrency: { mode: 'queue-latest', key },
+    });
+
+    await save.mutate({ docId: 'A', content: '1' });
+
+    expect(key).toHaveBeenCalledOnce();
+  });
+
   it("types the key's argument as the mutation's input", () => {
     createMutation<Draft, string>({
       mutationFn: () => Promise.resolve('ok'),

@@ -33,22 +33,23 @@ function makeHttpMutationFn(responseType: ResponseType) {
     const http = injector.get(HttpClient);
     const responseState = createHttpResponseState(options.debugName);
 
+    /** Clears the signals once read, not before: it may use the previous response, e.g. its `ETag` in `headers()`. */
+    function readRequest(input: TInput): HttpMutationRequest {
+      try {
+        return request(input);
+      } finally {
+        responseState.clear();
+      }
+    }
+
     const mutationRef = createMutation<TInput, TOutput, TError, HttpCallContext>(
       injector,
       mutationOptions,
       {
         createContext: () => ({ response: undefined }),
         run: (input, { abortSignal, context }) => {
-          let description: HttpMutationRequest;
-          let recorder: ReturnType<typeof responseState.startCall>;
-          try {
-            // Before the signals are cleared: it may read the previous response, e.g. its `ETag` in `headers()`.
-            description = request(input);
-          } finally {
-            recorder = responseState.startCall(context);
-          }
-          const body$ = sendRequest(http, description, responseType).pipe(
-            tap(recorder),
+          const body$ = sendRequest(http, readRequest(input), responseType).pipe(
+            tap(responseState.recorder(context)),
             filter((event) => event.type === HttpEventType.Response),
             map((response) => readBody(response, parse)),
           );

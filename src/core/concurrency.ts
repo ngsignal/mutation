@@ -1,13 +1,10 @@
 import { neverSentError } from './abort-error.js';
-import { createWriteQueue, writeQueueOf, type WriteQueue } from './mutation-queue.js';
+import { createWriteQueue, writeQueueOf, type QueuedCall, type WriteQueue } from './mutation-queue.js';
 import type { MutationOptions } from './mutation.types.js';
 
 /** What a gate knows of a call: the queue key comes from its input. */
-interface GateCall<TInput> {
+interface GateCall<TInput> extends QueuedCall {
   readonly input: TInput;
-  readonly abortSignal: AbortSignal;
-  /** Resolves once the call has settled and run its callbacks. */
-  readonly finished: Promise<void>;
   /** Aborts this call alone, before it runs. */
   abort(reason: unknown): void;
 }
@@ -61,7 +58,7 @@ function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unk
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
-  return singleWaitingSlot(createQueueGate(createWriteQueue(), key), debounce, key);
+  return singleWaitingSlot(createWriteQueue(), debounce, key);
 }
 
 /** The calls of one key that haven't settled yet, and the one that waits its turn. */
@@ -71,23 +68,23 @@ interface Line<TInput> {
 }
 
 /**
- * Decorates a gate with a single waiting slot per key. A call that would wait takes the slot and replaces
- * the call holding it, which rejects with `'Replaced'` and never runs; a call leaves the slot once
- * sent, so the head of the line is never replaced.
+ * Gives a queue a single waiting slot per key. A call that would wait takes the slot and replaces the
+ * call holding it, which rejects with `'Replaced'` and never runs; a call leaves the slot once sent,
+ * so the head of the line is never replaced.
  *
  * With a `debounce`, every call also waits that long after `mutate()`, the first one too: it holds
  * the slot during its delay even when nothing is in flight, so a newer call can replace it. The
- * delay and the slot can't be split into two decorators: the delay decides how long a call waits.
+ * delay and the slot can't be split into two gates: the delay decides how long a call waits.
  */
 function singleWaitingSlot<TInput>(
-  gate: ConcurrencyGate<TInput>,
+  queue: WriteQueue,
   debounce: number,
   key: (input: TInput) => unknown,
 ): ConcurrencyGate<TInput> {
   // A line is forgotten once empty: a key never outlives its calls.
   const lines = new Map<unknown, Line<TInput>>();
   return {
-    admit: gate.admit,
+    admit: () => true,
     run(task, call) {
       const lineKey = key(call.input);
       const line = lines.get(lineKey) ?? { length: 0, waiting: undefined };
@@ -109,7 +106,7 @@ function singleWaitingSlot<TInput>(
         return task();
       };
       // Started here, at mutate(), so the delay overlaps the call in flight.
-      const turn = gate.run(debounce > 0 ? startDelay(debounce, call.abortSignal, send) : send, call);
+      const turn = queue.run(lineKey, debounce > 0 ? startDelay(debounce, call.abortSignal, send) : send, call);
       // Registered before mutation() awaits `turn`, so the line is shorter when its caller resumes.
       const leaveLine = () => {
         line.length--;

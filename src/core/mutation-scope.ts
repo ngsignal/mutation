@@ -2,7 +2,10 @@ import { computed, DestroyRef, DOCUMENT, inject, PLATFORM_ID, signal, untracked,
 
 /** What a mutation reports to its scope. Not exported from any entry point. */
 export interface ScopeMembership {
-  /** Counts one pending call, here and in the scopes above, until the returned function is called, once. */
+  /**
+   * Counts one pending call, here and in the scopes above, until the returned function is called.
+   * Calling it again does nothing: a reset() can follow the destroy that already left.
+   */
   joinCalls(): () => void;
   /** Counts one mutation in error, like `joinCalls()`. */
   joinErrors(): () => void;
@@ -96,7 +99,12 @@ class Counter {
   join(): () => void {
     const leaveParent = this.parent?.join();
     this.add(1);
+    let hasLeft = false;
     return () => {
+      if (hasLeft) {
+        return;
+      }
+      hasLeft = true;
       this.add(-1);
       leaveParent?.();
     };
@@ -168,11 +176,7 @@ export function trackScopeError(scope: ScopeMembership, destroyRef: DestroyRef):
   return (isError) => {
     if (isError && !leave) {
       const leaveErrors = scope.joinErrors();
-      // Forgotten on destroy: a reset() after it must not leave the scope twice.
-      const stopListening = destroyRef.onDestroy(() => {
-        leave = undefined;
-        leaveErrors();
-      });
+      const stopListening = destroyRef.onDestroy(leaveErrors);
       leave = () => {
         stopListening();
         leaveErrors();

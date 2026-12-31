@@ -11,6 +11,11 @@ const steps = {
     if (!changelog.includes('## Unreleased\n')) {
       throw new Error('Nothing to release: CHANGELOG.md has no "## Unreleased" section');
     }
+    // Checked here: once npm has written the new version, a failure would leave it in package.json.
+    const branch = `chore/release-${process.env.npm_new_version}`;
+    if (git('branch', '--list', branch)) {
+      throw new Error(`The branch ${branch} already exists: delete it first`);
+    }
   },
   // Before npm's commit, so it lands on the release branch: `main` only takes pull requests.
   version() {

@@ -70,6 +70,7 @@
     "preversion": "node scripts/npm-version.mjs",
     "version": "node scripts/npm-version.mjs",
     "postversion": "node scripts/npm-version.mjs",
+    "release:draft": "node scripts/release-notes.mjs --draft",
     "prepack": "npm run lint && npm run typecheck && npm test && npm run build",
     "test": "vitest run",
     "test:watch": "vitest",

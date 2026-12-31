@@ -47,7 +47,9 @@ titles follow the same rules.
 1. On an up-to-date `main`, run `npm version patch` for fixes only, else `npm version minor`. It names
    the CHANGELOG's "Unreleased" section and makes the `chore: release x.y.z` commit on its own branch.
 2. Push the branch, open the pull request and merge it.
-3. Publish a `vx.y.z` GitHub release on `main`, then approve the `npm` environment.
+3. Once merged, on an up-to-date `main`, run `npm run release:draft` (it needs the GitHub CLI, `gh`): it
+   opens a draft `vx.y.z` GitHub release with the CHANGELOG's notes. Add an introduction if it helps,
+   publish it, then approve the `npm` environment.
 
 ## Reporting issues
 

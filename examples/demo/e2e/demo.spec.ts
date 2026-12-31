@@ -98,6 +98,20 @@ test('Rename, then delete: a shared queue keeps the rename first', async ({ page
   await expect(queued.locator('dd')).toHaveText(['success', 'success', 'deleted']);
 });
 
+test('Late writes: the timed out save lands last, and only If-Match refuses it', async ({
+  page,
+}) => {
+  await open(page, '/late-writes');
+  await page.getByRole('button', { name: 'Save twice' }).click();
+
+  const card = (name: string) =>
+    page.locator('.compare > section').filter({ has: page.getByRole('heading', { name }) });
+  await expect(card('Queue alone').getByText('"edit 1" written')).toBeVisible();
+  await expect(card('Queue alone').getByRole('alert')).toContainText('"edit 2" is lost');
+  await expect(card('Queue and If-Match').getByText('"edit 1" refused: 412')).toBeVisible();
+  await expect(card('Queue and If-Match').getByRole('alert')).toHaveCount(0);
+});
+
 test('Leaving a page: the guard asks while a save is pending', async ({ page }) => {
   await open(page, '/leaving-a-page');
   await page.getByRole('textbox', { name: 'Invoice note' }).pressSequentially('abc');

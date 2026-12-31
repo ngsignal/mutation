@@ -1,0 +1,45 @@
+<div class="actions">
+  <button
+    type="button"
+    [disabled]="!doc.hasValue() || saveUnchecked.isPending() || saveChecked.isPending()"
+    (click)="saveTwice()"
+  >
+    {{ saveUnchecked.isPending() || saveChecked.isPending() ? 'Saving…' : 'Save twice' }}
+  </button>
+</div>
+<p class="hint">
+  The first save takes 3 s on the server (an artificial delay), but the client gives up after 1 s:
+  the second one leaves, and is done 0.3 s later. Wait for the first one to land.
+</p>
+
+<div class="compare">
+  @for (
+    side of [
+      { title: 'Queue alone', save: saveUnchecked, server: uncheckedServer },
+      { title: 'Queue and If-Match', save: saveChecked, server: checkedServer },
+    ];
+    track side.title
+  ) {
+    <section class="state">
+      <h3>{{ side.title }}</h3>
+      <dl>
+        <dt>status</dt>
+        <dd>
+          <span role="status" class="status-pill" [attr.data-status]="side.save.status()">{{
+            side.save.status()
+          }}</span>
+        </dd>
+        <dt>last saved</dt>
+        <dd>{{ side.save.value()?.text ?? '—' }}</dd>
+        <dt>on the server</dt>
+        <dd>
+          {{ side.server.text() }}
+          @if (side.save.isSuccess() && side.save.value()?.text !== side.server.text()) {
+            <span class="error-text" role="alert">"{{ side.save.value()?.text }}" is lost</span>
+          }
+        </dd>
+      </dl>
+      <app-activity-log heading="Server" [entries]="side.server.log()" />
+    </section>
+  }
+</div>

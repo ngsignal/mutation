@@ -125,6 +125,16 @@ export const routes: Routes = [
     },
   },
   {
+    path: 'late-writes',
+    loadComponent: () =>
+      import('./demos/late-writes-page/late-writes-page').then((m) => m.LateWritesPage),
+    title: 'Late writes',
+    data: {
+      description:
+        'A save that timed out can land last and overwrite the newer one: refusing it with ETag and If-Match, using Angular httpResource() and httpMutation().',
+    },
+  },
+  {
     path: 'refresh',
     loadComponent: () => import('./demos/refresh-page/refresh-page').then((m) => m.RefreshPage),
     title: 'Refresh a resource()',

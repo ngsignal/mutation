@@ -195,19 +195,44 @@ can prevent it: the server has to refuse the older write, as with
 HTTP, send the last `ETag` as `If-Match`:
 
 ```ts
-private etag = '…'; // from the GET
+readonly doc = httpResource<Doc>(() => `/api/docs/${this.id()}`);
+
+/** The version the next save replaces: from the GET, then from each save. `""` matches none. */
+private readonly etag = linkedSignal<string | null | undefined, string>({
+  source: () => this.doc.headers()?.get('ETag'),
+  computation: (etag, previous) => etag ?? previous?.value ?? '""',
+});
 
 readonly save = httpMutation<Doc, Doc>(
-  (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc, headers: { 'If-Match': this.etag } }),
+  (doc) => ({
+    method: 'PUT',
+    url: `/api/docs/${doc.id}`,
+    body: doc,
+    headers: { 'If-Match': this.etag() },
+    timeout: 10_000,
+  }),
   {
     concurrency: 'queue',
-    onSuccess: (_doc, _input, { response }) => (this.etag = response?.headers.get('ETag') ?? this.etag),
+    onSuccess: (_doc, _input, { response }) =>
+      this.etag.set(response?.headers.get('ETag') ?? this.etag()),
   },
 );
 ```
 
 A write based on an older version gets a 412. After a lost response, it may be your own write that
 went through: reload before sending again.
+
+- The server must check the version as it writes (`UPDATE … WHERE id = $1 AND version = $2`), not when
+  the request arrives.
+- Keep the `ETag` with the document being edited, not in an interceptor: a GET made elsewhere would
+  update it, and the save would overwrite a version the user never saw. For the same reason, don't
+  reload `doc` behind an unsaved draft.
+- `If-Match` never matches a weak `ETag` (`W/"…"`), which a proxy may send once it compresses the
+  response.
+- Across origins, the server must send `Access-Control-Expose-Headers: ETag`. With SSR, add `ETag` to
+  the `includeHeaders` of `withHttpTransferCacheOptions()`.
+
+See it in the [demo](https://ngsignal.github.io/mutation/late-writes).
 
 ## Autosaving
 

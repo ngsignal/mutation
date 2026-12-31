@@ -4,10 +4,13 @@ import {
   HttpEventType,
   HttpHeaders,
   HttpInterceptorFn,
+  HttpRequest,
   HttpResponse,
 } from '@angular/common/http';
+import { signal } from '@angular/core';
 import { Observable, concatMap, from, of, throwError } from 'rxjs';
 import { delay } from 'rxjs/operators';
+import { createActivityLog } from './activity-log';
 import { User } from './fake-api';
 
 export interface UploadedAvatar {
@@ -58,8 +61,81 @@ function simulateCsvExport(reportProgress: boolean): Observable<HttpEvent<Blob>>
   return from(events).pipe(concatMap((event) => of(event).pipe(delay(400))));
 }
 
+export interface Doc {
+  text: string;
+}
+
+const docServers = new Map<string, (req: HttpRequest<unknown>) => Observable<HttpEvent<unknown>>>();
+
+/**
+ * A server holding one document at `url`, with an `ETag`. It checks `If-Match` as it writes, and
+ * finishes a write even when the client has stopped waiting. Creating it again starts afresh.
+ */
+export function createFakeDocServer(url: string) {
+  const text = signal('draft');
+  const log = createActivityLog();
+  let version = 1;
+  let stallNext = false;
+
+  function handle(req: HttpRequest<unknown>): HttpResponse<Doc> | HttpErrorResponse {
+    if (req.method === 'PUT') {
+      const doc = req.body as Doc;
+      const expected = req.headers.get('If-Match');
+      if (expected !== null && expected !== `"${version}"`) {
+        log.add(`"${doc.text}" refused: 412, expected ${expected}, is "${version}"`);
+        return new HttpErrorResponse({ status: 412, statusText: 'Precondition Failed', url });
+      }
+      version++;
+      text.set(doc.text);
+      log.add(`"${doc.text}" written, now version "${version}"`);
+    }
+    const headers = new HttpHeaders({ ETag: `"${version}"` });
+    return new HttpResponse({ status: 200, body: { text: text() }, headers, url });
+  }
+
+  docServers.set(url, (req) => {
+    const ms = stallNext && req.method === 'PUT' ? 3000 : 300;
+    if (req.method === 'PUT') {
+      stallNext = false;
+      const expected = req.headers.get('If-Match');
+      log.add(`PUT "${(req.body as Doc).text}"${expected ? `, If-Match ${expected}` : ''}`);
+    }
+    return new Observable((client) => {
+      // Not cleared on unsubscribe: the server doesn't know that the client left.
+      setTimeout(() => {
+        const response = handle(req);
+        if (response instanceof HttpErrorResponse) {
+          client.error(response);
+        } else {
+          client.next(response);
+          client.complete();
+        }
+      }, ms);
+      // What HttpClient does with `timeout`, which an interceptor bypasses.
+      const timer = setTimeout(() => {
+        const error = new DOMException('Request timed out', 'TimeoutError');
+        client.error(new HttpErrorResponse({ error, statusText: 'Request timeout', url }));
+      }, req.timeout ?? 2 ** 31 - 1);
+      return () => clearTimeout(timer);
+    });
+  });
+
+  return {
+    text: text.asReadonly(),
+    log: log.entries,
+    /** The next PUT takes 3 s instead of 0.3 s. */
+    stallNextSave: () => {
+      stallNext = true;
+    },
+  };
+}
+
 /** Stands in for a server behind `HttpClient`, with artificial delays. */
 export const fakeHttpBackend: HttpInterceptorFn = (req, next) => {
+  const docServer = docServers.get(req.url);
+  if (docServer) {
+    return docServer(req);
+  }
   if (req.method !== 'POST') {
     return next(req);
   }

@@ -1,0 +1,20 @@
+<p class="pitch">
+  A save times out, the next one succeeds, then the first one lands on the server: the old text
+  wins. A queue orders what leaves, not what lands. With <code>If-Match</code>, each save names the
+  version it replaces, and the server refuses the late one.
+  <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/late-writes-page/late-writes-demo.ts">Source</a>
+</p>
+
+<section>
+  <app-restartable>
+    <ng-template><app-late-writes-demo /></ng-template>
+  </app-restartable>
+  <app-code-block [source]="code.ts" />
+  <aside class="note">
+    The check belongs to the server, as it writes: here, a fake <code>HttpInterceptorFn</code> does
+    it. A save that gets a <code>412</code> itself is based on an older version, someone else's or
+    your own whose response was lost: reload before sending again. Weak <code>ETag</code>s, CORS and
+    SSR in the
+    <a href="https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#late-writes">recipes</a>.
+  </aside>
+</section>

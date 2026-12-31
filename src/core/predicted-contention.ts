@@ -29,27 +29,45 @@ export function trackContention({ changes, key }: KeyedChanges) {
     touched(change, isEntity(output) ? [call.input, output] : [call.input]);
 
   let clock = 0;
-  const flights = new Map<CallRef, Flight>();
+  // The history can outlive a call while an older request is in flight. Keep its keys and times
+  // without retaining the call and its input. Call orders are only unique within one mutation.
+  const ids = new WeakMap<CallRef, symbol>();
+  const flights = new Map<symbol, Flight>();
+  function idOf(call: CallRef): symbol {
+    let id = ids.get(call);
+    if (!id) {
+      id = Symbol();
+      ids.set(call, id);
+    }
+    return id;
+  }
+  const pendingIds = () => new Set(changes.flatMap(pendingCalls).map((call) => ids.get(call)));
+
   // The calls already pending when it was created count as in flight since ever: it missed their start.
   for (const change of changes) {
     for (const call of pendingCalls(change)) {
       // Known already if its mutation is listed twice, e.g. in an `insert()` and an `update()`.
-      const known = flights.get(call)?.keys ?? [];
-      flights.set(call, { keys: [...known, ...touched(change, [call.input])], sentAt: -1, landedAt: NOT_LANDED });
+      const id = idOf(call);
+      const known = flights.get(id)?.keys ?? [];
+      flights.set(id, { keys: [...known, ...touched(change, [call.input])], sentAt: -1, landedAt: NOT_LANDED });
     }
   }
   const landedFlight = (call: CallRef) => {
-    const flight = flights.get(call);
+    const flight = flights.get(idOf(call));
     return flight && flight.landedAt !== NOT_LANDED ? flight : undefined;
   };
 
   /** Forgets the flights of aborted calls, and the landed ones no pending call can overlap any more. */
   function prune(): void {
-    const pending = new Set(changes.flatMap(pendingCalls));
-    const earliest = Math.min(...Array.from(flights, ([call, { sentAt }]) => (pending.has(call) ? sentAt : Infinity)));
-    for (const [call, { landedAt }] of flights) {
-      if (!pending.has(call) && (landedAt === NOT_LANDED || landedAt <= earliest)) {
-        flights.delete(call);
+    const pending = pendingIds();
+    let earliest = Infinity;
+    for (const id of pending) {
+      const flight = id && flights.get(id);
+      if (flight) earliest = Math.min(earliest, flight.sentAt);
+    }
+    for (const [id, { landedAt }] of flights) {
+      if (!pending.has(id) && (landedAt === NOT_LANDED || landedAt <= earliest)) {
+        flights.delete(id);
       }
     }
   }
@@ -58,13 +76,14 @@ export function trackContention({ changes, key }: KeyedChanges) {
     aborted: prune,
     sent(change: Change, call: CallRef): void {
       // In place of the flight "since ever" of a call that waited its turn when the view was created.
-      flights.set(call, { keys: touched(change, [call.input]), sentAt: ++clock, landedAt: NOT_LANDED });
+      flights.set(idOf(call), { keys: touched(change, [call.input]), sentAt: ++clock, landedAt: NOT_LANDED });
     },
     landed(call: CallRef): void {
       // None for a call aborted in flight and forgotten since: it only lands later.
-      const flight = flights.get(call);
+      const id = idOf(call);
+      const flight = flights.get(id);
       if (flight) {
-        flights.set(call, { ...flight, landedAt: ++clock });
+        flights.set(id, { ...flight, landedAt: ++clock });
       }
     },
     /**
@@ -80,14 +99,12 @@ export function trackContention({ changes, key }: KeyedChanges) {
       const ownKeys = touchedOnceSettled(change, settled);
       const sharesKey = (keys: readonly unknown[]) => keys.some((otherKey) => ownKeys.includes(otherKey));
       // An aborted call may have left the pending ones before its abort is told.
-      const pending = new Set(changes.flatMap(pendingCalls));
-      const overlaps = ([call, other]: readonly [CallRef, Flight]) =>
-        call !== settled.call &&
-        (other.landedAt !== NOT_LANDED || pending.has(call)) &&
-        other.sentAt < own.landedAt &&
-        other.landedAt > own.sentAt &&
-        sharesKey(other.keys);
-      return Array.from(flights).some(overlaps) || awaiting.some((previous) => sharesKey(touched(previous.change, [previous.call.input])));
+      const pending = pendingIds();
+      for (const [id, other] of flights) {
+        if (other === own || (other.landedAt === NOT_LANDED && !pending.has(id))) continue;
+        if (other.sentAt < own.landedAt && other.landedAt > own.sentAt && sharesKey(other.keys)) return true;
+      }
+      return awaiting.some((previous) => sharesKey(touched(previous.change, [previous.call.input])));
     },
     /**
      * Records what a settled call touched, for the calls still in flight: two updates of different
@@ -96,7 +113,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
     settled(change: Change, settled: SettledCall): void {
       const landed = landedFlight(settled.call);
       if (landed) {
-        flights.set(settled.call, { ...landed, keys: touchedOnceSettled(change, settled) });
+        flights.set(idOf(settled.call), { ...landed, keys: touchedOnceSettled(change, settled) });
       }
       prune();
     },

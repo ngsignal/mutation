@@ -207,6 +207,24 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('remembers a completed write when a slow response later reaches its key, even across mutations', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const slow = controlledMutation<User>();
+    const fast = controlledMutation<User>();
+    view(source, [update(slow.ref), update(fast.ref)]);
+
+    // Both calls have rank zero in their mutation. Only the response reveals the overlap on Bob.
+    void slow.ref.mutate(ada);
+    void fast.ref.mutate(bob);
+    const latest = { id: 'b', name: 'Robert' };
+    await settled(fast.succeedWith(latest));
+    expect(source.value()).toEqual([ada, latest]);
+
+    await settled(slow.succeedWith(bob));
+    expect(source.value()).toEqual([ada, latest]);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
   it('writes the responses of two calls in a row on one entity, while an older call on another is in flight', async () => {
     const { source, reload } = fakeSource(resolved([ada, bob]));
     const slow = controlledMutation<User>();

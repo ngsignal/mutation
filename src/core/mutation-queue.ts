@@ -93,6 +93,11 @@ interface QueuedTurn extends Turn {
   send(): void;
 }
 
+// SameValueZero, like the Set in sendableTurns(): NaN matches itself and both signs of zero match.
+function sameKey(a: unknown, b: unknown): boolean {
+  return a === b || (Number.isNaN(a) && Number.isNaN(b));
+}
+
 const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
 
 export function createWriteQueue(): WriteQueue {
@@ -122,12 +127,12 @@ export function createWriteQueue(): WriteQueue {
 
   /** Whether a call of `key` is still waiting or in flight: once settled, a callback's call is the next head. */
   function isKeyBusy(key: unknown): boolean {
-    return Array.from(turns).some((turn) => turn.key === key && turn.phase !== 'settled');
+    return Array.from(turns).some((turn) => sameKey(turn.key, key) && turn.phase !== 'settled');
   }
 
   function replaceWaiting(key: unknown): void {
     for (const turn of turns) {
-      if (turn.key === key && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting')) {
+      if (sameKey(turn.key, key) && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting')) {
         turn.call.abort(neverSentError('Replaced'));
       }
     }

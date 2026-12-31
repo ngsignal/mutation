@@ -79,12 +79,8 @@ function pullRequests() {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'inherit'],
   });
-  const list = generated
-    .replace(/<!--[^]*?-->/g, '')
-    .replace(/^## What's Changed$/m, '')
-    // Already linked above as "Full diff".
-    .replace(/^\*\*Full Changelog\*\*:.*$/m, '')
-    .trim();
+  // What follows the list, the "Full Changelog" link, is already in the notes as "Full diff".
+  const list = generated.split("## What's Changed\n")[1]?.split('**Full Changelog**')[0].trim();
   if (!list) return '';
   return `\n\n<details>\n<summary>All pull requests</summary>\n\n${list}\n\n</details>`;
 }

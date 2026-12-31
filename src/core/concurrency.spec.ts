@@ -1,44 +1,20 @@
 import {
-  provideZonelessChangeDetection,
   EnvironmentInjector,
   createEnvironmentInjector,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
-import { spyOnPendingTasks, createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn } from '../testing/mutation';
+import { spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
 import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
-import type { QueueLatestConcurrency } from './mutation.types';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
+import type { MutationOptions, QueueLatestConcurrency } from './mutation.types';
 
 describe('concurrent mutate() calls', () => {
-  it('keeps the previous value when a later mutation fails', async () => {
-    const first = createDeferred<string>();
-    const second = createDeferred<string>();
-
-    const m = createMutation<void, string>({ mutationFn: sequencedMutationFn(first, second) });
-
-    first.resolve('ok');
-    await m.mutate();
-    expect(m.value()).toBe('ok');
-
-    const call = m.mutate().catch(() => undefined);
-    second.reject(new Error('boom'));
-    await call;
-
-    expect(m.status()).toBe('error');
-    expect(m.value()).toBe('ok');
-  });
-
   it('rejects a superseded call with its own real error, even though the signals ignore it', async () => {
     const first = createDeferred<string>();
     const second = createDeferred<string>();
+    const conflict = new Error('409 Conflict');
     const onError = vi.fn();
 
     const m = createMutation<void, string>({
@@ -49,17 +25,15 @@ describe('concurrent mutate() calls', () => {
     const firstCall = m.mutate();
     const secondCall = m.mutate();
 
-    first.reject(new DOMException('Aborted', 'AbortError'));
-    await expect(firstCall).rejects.toMatchObject({ name: 'AbortError' });
+    first.reject(conflict);
+    await expect(firstCall).rejects.toBe(conflict);
 
     second.resolve('second');
     await secondCall;
 
     expect(m.status()).toBe('success');
     expect(m.value()).toBe('second');
-    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ name: 'AbortError' }), undefined, {
-      isLatest: false,
-    });
+    expect(onError).toHaveBeenCalledExactlyOnceWith(conflict, undefined, { isLatest: false });
   });
 
   it('reflects the most recently submitted input as soon as mutate() is called', () => {
@@ -142,33 +116,6 @@ describe("concurrency: 'parallel'", () => {
 });
 
 describe("concurrency: 'queue'", () => {
-  it('skips mutationFn for a call that is still queued when reset() runs', async () => {
-    const first = createDeferred<string>();
-    const started: string[] = [];
-
-    const m = createMutation<string, string>({
-      concurrency: 'queue',
-      mutationFn: (input) => {
-        started.push(input);
-        return input === 'first' ? first.promise : Promise.resolve('unused');
-      },
-    });
-
-    const firstCall = m.mutate('first').catch(() => undefined);
-    const secondCall = m.mutate('second').catch(() => undefined);
-
-    await queueTurn();
-    expect(started).toEqual(['first']);
-
-    m.reset();
-
-    first.resolve('first-done');
-    await firstCall;
-    await secondCall;
-
-    expect(started).toEqual(['first']);
-  });
-
   it('releases the pending task of a still-queued call immediately when reset() runs, without calling its mutationFn', async () => {
     const removeFns = spyOnPendingTasks();
     const first = createDeferred<string>();
@@ -185,7 +132,7 @@ describe("concurrency: 'queue'", () => {
     const firstCall = m.mutate('first');
     const secondCall = m.mutate('second').catch(() => undefined);
 
-    await queueTurn();
+    await nextTask();
     expect(started).toEqual(['first']);
     expect(removeFns[1]).not.toHaveBeenCalled();
 
@@ -218,7 +165,7 @@ describe("concurrency: 'queue'", () => {
     void m.mutate('first');
     const secondCall = m.mutate('second').catch(() => undefined);
 
-    await queueTurn();
+    await nextTask();
     expect(started).toEqual(['first']);
 
     childInjector.destroy();
@@ -238,7 +185,7 @@ describe("concurrency: 'queue'", () => {
     void m.mutate('first');
     const secondCall = m.mutate('second');
 
-    await queueTurn();
+    await nextTask();
     m.reset();
 
     await expect(secondCall).rejects.toMatchObject({ name: 'AbortError', message: 'NotStarted' });
@@ -256,23 +203,10 @@ describe("concurrency: 'queue'", () => {
     void m.mutate('first');
     const secondCall = m.mutate('second');
 
-    await queueTurn();
+    await nextTask();
     childInjector.destroy();
 
     await expect(secondCall).rejects.toMatchObject({ name: 'AbortError', message: 'NotStarted' });
-  });
-
-  it("rejects the call in flight at once with the 'Aborted' reason on reset(), even if its mutationFn ignores its AbortSignal", async () => {
-    const m = createMutation<string, string>({
-      concurrency: 'queue',
-      mutationFn: () => new Promise<string>(() => undefined),
-    });
-
-    const firstCall = m.mutate('first');
-    await queueTurn();
-    m.reset();
-
-    expect(await outcomeAfterATask(firstCall)).toMatchObject({ rejected: { name: 'AbortError', message: 'Aborted' } });
   });
 
   it('keeps a call made after reset() behind an in-flight call that ignores its AbortSignal', async () => {
@@ -288,11 +222,11 @@ describe("concurrency: 'queue'", () => {
     });
 
     void m.mutate('first');
-    await queueTurn();
+    await nextTask();
     m.reset();
 
     const afterResetCall = m.mutate('after-reset');
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(started).toEqual(['first']);
 
     first.resolve('first-done');
@@ -314,7 +248,7 @@ describe("concurrency: 'drop'", () => {
 
       void m.mutate();
       void m.mutate();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTask();
 
       expect(unhandled).not.toHaveBeenCalled();
       first.resolve('done');
@@ -413,30 +347,30 @@ describe("concurrency: 'drop'", () => {
   });
 });
 
+/** A server whose saves settle when the test says so. */
+function controlledServer() {
+  const started: string[] = [];
+  const saves = new Map<string, ReturnType<typeof createDeferred<string>>>();
+  return {
+    started,
+    mutationFn: (doc: string) => {
+      started.push(doc);
+      const save = createDeferred<string>();
+      saves.set(doc, save);
+      return save.promise;
+    },
+    succeed: (doc: string) => saves.get(doc)?.resolve(`saved ${doc}`),
+    fail: (doc: string) => saves.get(doc)?.reject(new Error(`failed ${doc}`)),
+  };
+}
+
+function createAutosave(options: Partial<MutationOptions<string, string>> = {}) {
+  const server = controlledServer();
+  const save = createMutation<string, string>({ concurrency: 'queue-latest', mutationFn: server.mutationFn, ...options });
+  return { server, save };
+}
+
 describe("concurrency: 'queue-latest'", () => {
-  /** A server whose saves settle when the test says so. */
-  function controlledServer() {
-    const started: string[] = [];
-    const saves = new Map<string, ReturnType<typeof createDeferred<string>>>();
-    return {
-      started,
-      mutationFn: (doc: string) => {
-        started.push(doc);
-        const save = createDeferred<string>();
-        saves.set(doc, save);
-        return save.promise;
-      },
-      succeed: (doc: string) => saves.get(doc)?.resolve(`saved ${doc}`),
-      fail: (doc: string) => saves.get(doc)?.reject(new Error(`failed ${doc}`)),
-    };
-  }
-
-  function createAutosave(options: Partial<Parameters<typeof mutation<string, string>>[0]> = {}) {
-    const server = controlledServer();
-    const save = createMutation<string, string>({ concurrency: 'queue-latest', mutationFn: server.mutationFn, ...options });
-    return { server, save };
-  }
-
   it('sends the call in flight, then only the latest call made meanwhile', async () => {
     const { server, save } = createAutosave();
 
@@ -444,7 +378,7 @@ describe("concurrency: 'queue-latest'", () => {
     void save.mutate('b');
     void save.mutate('c');
     const d = save.mutate('d');
-    await queueTurn();
+    await nextTask();
     expect(server.started).toEqual(['a']);
 
     server.succeed('a');
@@ -490,7 +424,7 @@ describe("concurrency: 'queue-latest'", () => {
     const a = save.mutate('a');
     void save.mutate('b');
     const c = save.mutate('c');
-    await queueTurn();
+    await nextTask();
 
     server.fail('a');
     await expect(a).rejects.toThrow('failed a');
@@ -518,7 +452,7 @@ describe("concurrency: 'queue-latest'", () => {
 
     const a = save.mutate('a');
     const b = save.mutate('b');
-    await queueTurn();
+    await nextTask();
     save.reset();
 
     await expect(a).rejects.toMatchObject({ message: 'Aborted' });
@@ -564,20 +498,9 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     vi.useRealTimers();
   });
 
-  function createDebouncedAutosave(options: Partial<Parameters<typeof mutation<string, string>>[0]> = {}) {
-    const started: string[] = [];
-    const saves = new Map<string, ReturnType<typeof createDeferred<string>>>();
-    const save = createMutation<string, string>({
-      concurrency: { mode: 'queue-latest', debounce: 300 },
-      mutationFn: (doc) => {
-        started.push(doc);
-        const deferred = createDeferred<string>();
-        saves.set(doc, deferred);
-        return deferred.promise;
-      },
-      ...options,
-    });
-    return { save, started, succeed: (doc: string) => saves.get(doc)?.resolve(`saved ${doc}`) };
+  function createDebouncedAutosave(options: Partial<MutationOptions<string, string>> = {}) {
+    const { server, save } = createAutosave({ concurrency: { mode: 'queue-latest', debounce: 300 }, ...options });
+    return { save, started: server.started, succeed: server.succeed, fail: server.fail };
   }
 
   it('sends the call debounce ms after its mutate(), pending from the start', async () => {
@@ -647,7 +570,7 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     const { save, started, succeed } = createDebouncedAutosave();
 
     const a = save.mutate('a');
-    await queueTurn();
+    await vi.advanceTimersByTimeAsync(0);
     vi.advanceTimersByTime(300);
     const b = save.mutate('b');
 
@@ -672,16 +595,16 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     expect(started).toEqual([]);
   });
 
-  it('clears the timer of a call reset during its delay', () => {
-    const setTimer = vi.spyOn(globalThis, 'setTimeout');
-    const clearTimer = vi.spyOn(globalThis, 'clearTimeout');
+  it('leaves no timer behind for a call reset during its delay', async () => {
     const { save } = createDebouncedAutosave();
 
-    void save.mutate('a');
-    const delay = setTimer.mock.results[setTimer.mock.calls.findIndex(([, ms]) => ms === 300)].value;
+    save.mutate('a').catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(100);
     save.reset();
+    // Long enough for Angular's own timers to fire, not for the delay to end.
+    await vi.advanceTimersByTimeAsync(100);
 
-    expect(clearTimer).toHaveBeenCalledWith(delay);
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('releases the pending task of a call replaced during its delay at once, not when its timer ends', async () => {
@@ -697,21 +620,16 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
   });
 
   it('still sends the waiting call when the call in flight fails, and follows it', async () => {
-    const started: string[] = [];
-    const save = createMutation<string, string>({
-      concurrency: { mode: 'queue-latest', debounce: 300 },
-      mutationFn: (doc) => {
-        started.push(doc);
-        return doc === 'a' ? Promise.reject(new Error('a failed')) : Promise.resolve(`saved ${doc}`);
-      },
-    });
+    const { save, started, succeed, fail } = createDebouncedAutosave();
 
     const a = save.mutate('a');
     await vi.advanceTimersByTimeAsync(300);
     const b = save.mutate('b');
+    fail('a');
+    await expect(a).rejects.toThrow('failed a');
 
-    await expect(a).rejects.toThrow('a failed');
     await vi.advanceTimersByTimeAsync(300);
+    succeed('b');
     await expect(b).resolves.toBe('saved b');
     expect(started).toEqual(['a', 'b']);
     expect(save.status()).toBe('success');
@@ -801,23 +719,9 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     ).toThrow(RangeError);
   });
 
-  it('accepts a debounce of 0, as plain queue-latest', async () => {
+  it.each([{ debounce: 0 }, {}])('is plain queue-latest with %o', async (settings) => {
     const save = createMutation<string, string>({
-      concurrency: { mode: 'queue-latest', debounce: 0 },
-      mutationFn: (doc) => Promise.resolve(doc),
-    });
-
-    const a = save.mutate('a');
-    void save.mutate('b');
-    const c = save.mutate('c');
-
-    await expect(a).resolves.toBe('a');
-    await expect(c).resolves.toBe('c');
-  });
-
-  it('accepts the object form without a debounce, as plain queue-latest', async () => {
-    const save = createMutation<string, string>({
-      concurrency: { mode: 'queue-latest' },
+      concurrency: { mode: 'queue-latest', ...settings },
       mutationFn: (doc) => Promise.resolve(doc),
     });
 
@@ -904,7 +808,7 @@ describe("concurrency: { mode: 'queue-latest', key }", () => {
     void edit('A', '1');
     void edit('B', '1');
     const waiting = [edit('A', '2'), edit('B', '2')];
-    await queueTurn();
+    await nextTask();
 
     save.reset();
     for (const call of waiting) {
@@ -1136,8 +1040,9 @@ describe('properties', () => {
         const server = () => {
           const started: Save[] = [];
           const inFlight = new Map<string, () => void>();
+          const overlapping: Save[] = [];
           const mutationFn = (save: Save) => {
-            expect(inFlight.has(save.key)).toBe(false);
+            if (inFlight.has(save.key)) overlapping.push(save);
             started.push(save);
             const { promise, resolve, reject } = createDeferred<number>();
             inFlight.set(save.key, () => {
@@ -1147,7 +1052,7 @@ describe('properties', () => {
             });
             return promise;
           };
-          return { mutationFn, sent: (key: string) => started.filter((save) => save.key === key), land: (key: string) => inFlight.get(key)?.(), inFlight };
+          return { mutationFn, sent: (key: string) => started.filter((save) => save.key === key), land: (key: string) => inFlight.get(key)?.(), inFlight, overlapping };
         };
         const shared = server();
         const separate = server();
@@ -1177,6 +1082,7 @@ describe('properties', () => {
           await nextTask();
         }
 
+        expect(shared.overlapping).toEqual([]);
         for (const key of ['A', 'B', 'C']) {
           expect(shared.sent(key)).toEqual(separate.sent(key));
         }

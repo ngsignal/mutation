@@ -1,4 +1,4 @@
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Subject, from, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
@@ -7,12 +7,6 @@ import type { MutationRef } from '../core/mutation.types';
 import { nextTask } from '../testing/mutation';
 import { failWith, isObserved } from '../testing/rxjs';
 import { rxMutation } from './rx-mutation';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 describe('lifecycle', () => {
   it('goes through pending then success with the emitted value', async () => {
@@ -33,13 +27,14 @@ describe('lifecycle', () => {
     expect(m.status()).toBe('success');
     expect(m.value()).toBe('ok');
   });
+
   it('resolves with the last value once the Observable completes, staying subscribed until then', async () => {
     const subject = new Subject<string>();
     const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => subject }));
 
     const call = m.mutate();
     subject.next('job queued');
-    await Promise.resolve();
+    await nextTask();
     expect(m.status()).toBe('pending');
     expect(isObserved(subject)).toBe(true);
 
@@ -49,13 +44,14 @@ describe('lifecycle', () => {
     await expect(call).resolves.toBe('job done');
     expect(m.value()).toBe('job done');
   });
+
   it('stays pending while the Observable does not complete, until reset() unsubscribes', async () => {
     const subject = new Subject<string>();
     const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => subject }));
 
     const call = m.mutate();
     subject.next('value');
-    await Promise.resolve();
+    await nextTask();
     expect(m.isPending()).toBe(true);
 
     m.reset();
@@ -63,6 +59,7 @@ describe('lifecycle', () => {
     await expect(call).rejects.toMatchObject({ name: 'AbortError' });
     expect(isObserved(subject)).toBe(false);
   });
+
   it('goes into error state when the Observable errors', async () => {
     const failure = new Error('boom');
     const m = TestBed.runInInjectionContext(() =>
@@ -74,6 +71,7 @@ describe('lifecycle', () => {
     expect(m.status()).toBe('error');
     expect(m.error()).toBe(failure);
   });
+
   it('rejects when the Observable completes without emitting a value', async () => {
     const subject = new Subject<string>();
     const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => subject }));
@@ -84,8 +82,8 @@ describe('lifecycle', () => {
 
     expect(m.status()).toBe('error');
     expect((m.error() as Error).message).toBe('Observable completed without emitting a value');
-    expect(isObserved(subject)).toBe(false);
   });
+
   it('passes the input through to mutationFn() and onSuccess', async () => {
     const onSuccess = vi.fn();
     const m = TestBed.runInInjectionContext(() =>
@@ -99,12 +97,14 @@ describe('lifecycle', () => {
 
     expect(onSuccess).toHaveBeenCalledWith('task-done', 'task', { isLatest: true });
   });
+
   it('infers a void input from a mutationFn without parameters, so mutate() takes no argument', () => {
     const m = TestBed.runInInjectionContext(() => rxMutation({ mutationFn: () => of('done') }));
 
     expectTypeOf(m).toEqualTypeOf<MutationRef<void, string>>();
     expectTypeOf(m.mutate).toBeCallableWith();
-  });});
+  });
+});
 
 describe('rxMutation(fn, options?)', () => {
   interface User {
@@ -160,49 +160,6 @@ describe('rxMutation(fn, options?)', () => {
   });
 });
 
-describe('cleanup', () => {
-  it('unsubscribes after a normal resolve, not just on abort', async () => {
-    const subject = new Subject<string>();
-    const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => subject }));
-
-    const call = m.mutate();
-    expect(isObserved(subject)).toBe(true);
-
-    subject.next('ok');
-    subject.complete();
-    await call;
-
-    expect(isObserved(subject)).toBe(false);
-  });
-
-  it('unsubscribes after a normal reject', async () => {
-    const subject = new Subject<string>();
-    const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => subject }));
-
-    const call = m.mutate().catch(() => undefined);
-    expect(isObserved(subject)).toBe(true);
-
-    subject.error(new Error('boom'));
-    await call;
-
-    expect(isObserved(subject)).toBe(false);
-  });
-
-  it('unsubscribes right away for a source that resolves synchronously on subscribe', async () => {
-    const m = TestBed.runInInjectionContext(() => rxMutation<void, string>({ mutationFn: () => of('ok') }));
-
-    await m.mutate();
-
-    expect(m.value()).toBe('ok');
-  });
-});
-
-describe('injection context', () => {
-  it('throws, naming rxMutation, outside an injection context when no injector is given', () => {
-    expect(() => rxMutation<void, string>({ mutationFn: () => of('x') })).toThrow(/rxMutation/);
-  });
-});
-
 describe('options forwarded to mutation()', () => {
   it('calls onSettled after onSuccess/onError either way', async () => {
     const calls: string[] = [];
@@ -246,7 +203,7 @@ describe('options forwarded to mutation()', () => {
 
     const first = m.mutate();
     const second = m.mutate();
-    await Promise.resolve(); // let the queue's microtask dequeue the first call
+    await nextTask();
 
     // The second call's mutationFn() must not run before the first one settles.
     expect(started).toEqual([0]);

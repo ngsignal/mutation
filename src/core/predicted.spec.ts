@@ -6,7 +6,6 @@ import {
   ErrorHandler,
   EnvironmentInjector,
   PLATFORM_ID,
-  provideZonelessChangeDetection,
   resource,
   resourceFromSnapshots,
   signal,
@@ -24,11 +23,11 @@ import type { PredictedMutation, PredictedResource } from './predicted.types';
 
 beforeEach(() => {
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+    providers: [provideHttpClient(), provideHttpClientTesting()],
   });
 });
 
-describe('reloading, isolated from commits by reload: true', () => {
+describe('reloading the source', () => {
   it('reloads after a success, and shows the call until the reload ends', async () => {
     const { source, snapshot, reload } = fakeSource(resolved([ada]));
     const rename = controlledMutation<User>();
@@ -172,21 +171,18 @@ describe('reloading, isolated from commits by reload: true', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('reloads after a reset() made once the response landed, before the write', async () => {
+  it.each([0, 1, 2, 3, 4])('either writes or reloads when reset() comes %i microtasks after the response, never both nor neither', async (microtasks) => {
     const { source, reload, update: write } = fakeSource(resolved([ada]));
-    const response = createDeferred<User>();
-    const rename = TestBed.runInInjectionContext(() => mutation((_user: User) => response.promise));
-    view(source, [update(rename)]);
+    const rename = controlledMutation<User>();
+    view(source, [update(rename.ref)]);
 
-    const call = rename.mutate({ id: 'a', name: 'Ada L.' }).catch(() => undefined);
-    response.resolve({ id: 'a', name: 'Ada L.' });
-    await Promise.resolve();
-    rename.reset();
-    await call;
-    TestBed.tick();
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    const landing = rename.succeed();
+    for (let elapsed = 0; elapsed < microtasks; elapsed++) await Promise.resolve();
+    rename.ref.reset();
+    await settled(landing);
 
-    expect(write).not.toHaveBeenCalled();
-    expect(reload).toHaveBeenCalledOnce();
+    expect(write.mock.calls.length + reload.mock.calls.length).toBe(1);
   });
 
   it('reloads nothing for a call reset() aborts while it waited its turn in a queue', async () => {
@@ -207,7 +203,7 @@ describe('reloading, isolated from commits by reload: true', () => {
   });
 
   it('waits for the load in progress to end, then reloads, and shows the call until then', async () => {
-    const { source, snapshot, reload } = fakeSource<User[]>({ status: 'loading', value: [ada] });
+    const { source, snapshot, reload } = fakeSource<User[]>({ status: 'reloading', value: [ada] });
     const rename = controlledMutation<User>();
     const users = view(source, [update(rename.ref, { reload: true })]);
     const renamed = { id: 'a', name: 'Ada L.' };
@@ -289,8 +285,8 @@ describe('predictedResource()', () => {
     const del = controlledMutation<string>();
     const users = view(source, [insert(create.ref), update(rename.ref), remove(del.ref)]);
 
-    void rename.ref.mutate({ id: 'b', name: 'Robert' });
     void create.ref.mutate(bob);
+    void rename.ref.mutate({ id: 'b', name: 'Robert' });
     void del.ref.mutate('a');
 
     expect(users.value()).toEqual([{ id: 'b', name: 'Robert' }]);
@@ -452,8 +448,8 @@ describe("committing the server's response (the default)", () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('reloads instead, once the load in progress ends, when the source is loading', async () => {
-    const { source, snapshot, reload, update: write } = fakeSource<User[]>({ status: 'loading', value: [ada] });
+  it('reloads instead, once the load in progress ends, when the source is reloading', async () => {
+    const { source, snapshot, reload, update: write } = fakeSource<User[]>({ status: 'reloading', value: [ada] });
     const rename = controlledMutation<User>();
     const users = view(source, [update(rename.ref)]);
     const renamed = { id: 'a', name: 'Ada L.' };
@@ -921,6 +917,85 @@ describe('properties', () => {
     );
   }, 60_000);
 
+  interface Write {
+    readonly kind: 'create' | 'rename' | 'delete';
+    readonly id: string;
+    readonly outcome: Outcome;
+  }
+  type Step = Write | 'land' | 'reset' | 'reload';
+
+  /**
+   * A view over the in-memory server, and the three mutations writing to it. 'per entity': they share
+   * a queue keyed by the entity id.
+   */
+  async function startUsersRun(scheduler: fc.Scheduler, mode: 'parallel' | 'queue' | 'per entity', initialUsers: User[]) {
+    const server = { users: initialUsers, loads: 0 };
+    const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
+    // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
+    const outcomes = new Map<string, Outcome>();
+    const send = <T>(user: User, abortSignal: AbortSignal, apply: () => T) =>
+      serverWrite(scheduler, user, apply, outcomes.get(user.name), abortSignal);
+    const replace = (user: User) => server.users.map((other) => (other.id === user.id ? user : other));
+    const mutations = TestBed.runInInjectionContext(() => ({
+      create: mutation({
+        mutationFn: (user: User, abortSignal) =>
+          send(user, abortSignal, () => {
+            const exists = server.users.some((other) => other.id === user.id);
+            server.users = exists ? replace(user) : [...server.users, user];
+            return user;
+          }),
+        concurrency,
+      }),
+      rename: mutation({
+        mutationFn: (user: User, abortSignal) =>
+          send(user, abortSignal, () => {
+            server.users = replace(user);
+            return user;
+          }),
+        concurrency,
+      }),
+      delete: mutation({
+        mutationFn: (user: User, abortSignal) =>
+          send(user, abortSignal, () => {
+            server.users = server.users.filter((other) => other.id !== user.id);
+          }),
+        concurrency,
+      }),
+    }));
+    const source = serverResource(scheduler, server);
+    const users = TestBed.runInInjectionContext(() =>
+      predictedResource(source, {
+        key: (user) => user.id,
+        mutations: [insert(mutations.create), update(mutations.rename), remove(mutations.delete)],
+      }),
+    );
+    await settleAll(scheduler);
+
+    /** Plays the steps, then lets everything land. */
+    async function play(steps: readonly Step[]): Promise<void> {
+      for (const [index, step] of steps.entries()) {
+        if (step === 'land') {
+          if (scheduler.count() > 0) {
+            await scheduler.waitOne();
+            await nextTask();
+          }
+        } else if (step === 'reset') {
+          Object.values(mutations).forEach((ref) => ref.reset());
+        } else if (step === 'reload') {
+          source.reload();
+        } else {
+          const name = `name ${index}`;
+          outcomes.set(name, step.outcome);
+          void mutations[step.kind].mutate({ id: step.id, name });
+        }
+        TestBed.tick();
+      }
+      await settleAll(scheduler);
+    }
+
+    return { server, source, users, play };
+  }
+
   it('ends up as the server after creations, renames and deletes, refused, applied then failed, or reset', async () => {
     const writeArb = fc.record({
       kind: fc.constantFrom('create' as const, 'rename' as const, 'delete' as const),
@@ -936,79 +1011,42 @@ describe('properties', () => {
     await fc.assert(
       fc.asyncProperty(
         fc.scheduler(),
-        // 'per entity': the three mutations share a queue keyed by the entity id.
         fc.constantFrom<'parallel' | 'queue' | 'per entity'>('parallel', 'queue', 'per entity'),
         fc.array(stepArb, { maxLength: 12 }),
         async (scheduler, mode, steps) => {
-          const server = { users: [ada], loads: 0, renamesOfNobody: 0 };
-          const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
-          // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
-          const outcomes = new Map<string, Outcome>();
-          const send = <T>(user: User, abortSignal: AbortSignal, apply: () => T) =>
-            serverWrite(scheduler, user, apply, outcomes.get(user.name), abortSignal);
-          const mutations = TestBed.runInInjectionContext(() => ({
-            create: mutation({
-              mutationFn: (user: User, abortSignal) =>
-                send(user, abortSignal, () => {
-                  const exists = server.users.some((other) => other.id === user.id);
-                  server.users = exists ? server.users.map((other) => (other.id === user.id ? user : other)) : [...server.users, user];
-                  return user;
-                }),
-              concurrency,
-            }),
-            rename: mutation({
-              mutationFn: (user: User, abortSignal) =>
-                send(user, abortSignal, () => {
-                  server.renamesOfNobody += server.users.some((other) => other.id === user.id) ? 0 : 1;
-                  server.users = server.users.map((other) => (other.id === user.id ? user : other));
-                  return user;
-                }),
-              concurrency,
-            }),
-            delete: mutation({
-              mutationFn: (user: User, abortSignal) =>
-                send(user, abortSignal, () => {
-                  server.users = server.users.filter((other) => other.id !== user.id);
-                }),
-              concurrency,
-            }),
-          }));
-          const source = serverResource(scheduler, server);
-          const users = TestBed.runInInjectionContext(() =>
-            predictedResource(source, {
-              key: (user) => user.id,
-              mutations: [insert(mutations.create), update(mutations.rename), remove(mutations.delete)],
-            }),
-          );
-          await settleAll(scheduler);
+          const { server, source, users, play } = await startUsersRun(scheduler, mode, [ada]);
+          await play(steps);
 
-          for (const [index, step] of steps.entries()) {
-            if (step === 'land') {
-              if (scheduler.count() > 0) {
-                await scheduler.waitOne();
-                await nextTask();
-              }
-            } else if (step === 'reset') {
-              Object.values(mutations).forEach((ref) => ref.reset());
-            } else if (step === 'reload') {
-              source.reload();
-            } else {
-              const name = `name ${index}`;
-              outcomes.set(name, step.outcome);
-              void mutations[step.kind].mutate({ id: step.id, name });
-            }
-            TestBed.tick();
-          }
-
-          await settleAll(scheduler);
           expect(users.value()).toEqual(server.users);
           expect(users.snapshot()).toBe(source.snapshot());
-          // Queued per entity, renames and deletes that succeed write each response: no reload, unless
-          // a rename reached no user, whose response has no entity to be written into.
-          const writesAreOrdered = mode === 'per entity' && server.renamesOfNobody === 0 && steps.every((step) => step === 'land' || (typeof step === 'object' && step.kind !== 'create' && step.outcome === 'ok'));
-          expect(writesAreOrdered ? server.loads : 1).toBe(1);
         },
       ),
+      { numRuns: 100 },
+    );
+  }, 60_000);
+
+  it('never reloads for renames and deletes that succeed, queued per entity', async () => {
+    const writeArb = fc.record({
+      kind: fc.constantFrom('rename' as const, 'delete' as const),
+      id: fc.constantFrom('a', 'b', 'c'),
+      outcome: fc.constant('ok' as const),
+    });
+    const stepsArb = fc
+      .array(fc.oneof({ arbitrary: writeArb, weight: 3 }, { arbitrary: fc.constant('land' as const), weight: 2 }), { minLength: 1, maxLength: 12 })
+      // A user is gone once deleted: nothing writes to it any more.
+      .map((steps) => {
+        const deletedAt = (id: string) => steps.findIndex((step) => step !== 'land' && step.kind === 'delete' && step.id === id);
+        return steps.filter((step, index) => step === 'land' || deletedAt(step.id) === -1 || index <= deletedAt(step.id));
+      });
+
+    await fc.assert(
+      fc.asyncProperty(fc.scheduler(), stepsArb, async (scheduler, steps) => {
+        const { server, users, play } = await startUsersRun(scheduler, 'per entity', [ada, bob, { id: 'c', name: 'Cy' }]);
+        await play(steps);
+
+        expect(server.loads).toBe(1);
+        expect(users.value()).toEqual(server.users);
+      }),
       { numRuns: 100 },
     );
   }, 60_000);

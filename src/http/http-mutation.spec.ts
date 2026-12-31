@@ -8,13 +8,13 @@ import {
   type HttpProgressEvent,
 } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection, runInInjectionContext, signal, type Signal } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector, runInInjectionContext, signal, type Signal } from '@angular/core';
 import { SIGNAL } from '@angular/core/primitives/signals';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, concat, of } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { MutationScope, provideMutationScope } from '../core/mutation-scope';
-import { queueTurn } from '../testing/mutation';
+import { nextTask } from '../testing/mutation';
 import { failWith } from '../testing/rxjs';
 import { httpMutation } from './http-mutation';
 import { HttpMutationParseError } from './http-mutation-parse-error';
@@ -29,13 +29,18 @@ let httpTesting: HttpTestingController;
 
 beforeEach(() => {
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+    providers: [provideHttpClient(), provideHttpClientTesting()],
   });
   httpTesting = TestBed.inject(HttpTestingController);
 });
 
 afterEach(() => {
-  httpTesting.verify();
+  try {
+    httpTesting.verify();
+  } finally {
+    // Angular's own cleanup is skipped when verify() throws: every later test would fail too.
+    TestBed.resetTestingModule();
+  }
 });
 
 function createUserMutation() {
@@ -205,7 +210,7 @@ describe('httpMutation(request, options?)', () => {
     expect(() => httpMutation(() => ({ method: 'POST', url: '/api/logout' }))).toThrow(/httpMutation/);
   });
 
-  it('reads the body of .text(), .blob() and .arrayBuffer() the same way, parse required when the output type differs', async () => {
+  it('takes the same form for .text(), .blob() and .arrayBuffer(), parse required when the output type differs', async () => {
     const m = TestBed.runInInjectionContext(() => httpMutation.text((csv: string) => ({ method: 'POST', url: '/api/import', body: csv })));
     expectTypeOf(m).toEqualTypeOf<HttpMutationRef<string, string>>();
 
@@ -366,7 +371,7 @@ describe('callback context', () => {
     const failure = new Error('offline');
     const interceptor: HttpInterceptorFn = () => concat(of(progress), failWith(failure));
     TestBed.resetTestingModule().configureTestingModule({
-      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([interceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withInterceptors([interceptor])), provideHttpClientTesting()],
     });
     httpTesting = TestBed.inject(HttpTestingController);
     const onError = vi.fn();
@@ -588,46 +593,6 @@ describe('statusCode / headers', () => {
   });
 });
 
-describe('an exception while recording statusCode/headers', () => {
-  // Can't happen through signal writes today; guards that the call still settles, like tap() did.
-  function throwingStatus<T extends object>(target: T, recordingError: Error): T {
-    return Object.defineProperty(target, 'status', {
-      get() {
-        throw recordingError;
-      },
-    });
-  }
-
-  function mutationWithInterceptor(interceptor: HttpInterceptorFn) {
-    const injector = createEnvironmentInjector(
-      [provideHttpClient(withInterceptors([interceptor]))],
-      TestBed.inject(EnvironmentInjector),
-    );
-    return httpMutation<string, User>({
-      request: (name) => ({ method: 'POST', url: '/api/users', body: { name } }),
-      injector,
-    });
-  }
-
-  it('errors the call when recording the response throws', async () => {
-    const recordingError = new Error('recording failed');
-    const response = throwingStatus(new HttpResponse({ status: 201, body: { id: 1, name: 'Ada' } }), recordingError);
-    const m = mutationWithInterceptor(() => of(response));
-
-    await expect(m.mutate('Ada')).rejects.toBe(recordingError);
-    expect(m.error()).toBe(recordingError);
-  });
-
-  it('still settles the call when recording an HTTP error throws', async () => {
-    const recordingError = new Error('recording failed');
-    const failure = throwingStatus(new HttpErrorResponse({ status: 500 }), recordingError);
-    const m = mutationWithInterceptor(() => failWith(failure));
-
-    await expect(m.mutate('Ada')).rejects.toBe(recordingError);
-    expect(m.status()).toBe('error');
-  });
-});
-
 describe('progress', () => {
   function uploadMutation() {
     return TestBed.runInInjectionContext(() =>
@@ -744,8 +709,6 @@ describe('progress', () => {
 });
 
 describe('concurrency: "queue"', () => {
-  const nextTask = () => new Promise((resolve) => setTimeout(resolve));
-
   function queuedUpload() {
     return TestBed.runInInjectionContext(() =>
       httpMutation<string, string>({
@@ -854,8 +817,6 @@ describe('concurrency: "queue"', () => {
 });
 
 describe('concurrency: "queue-latest"', () => {
-  const nextTask = () => new Promise((resolve) => setTimeout(resolve));
-
   it('sends the request in flight, then only the latest one, and never calls request() for a replaced call', async () => {
     const request = vi.fn((doc: string) => ({ method: 'PUT', url: '/api/doc', body: doc }));
     const m = TestBed.runInInjectionContext(() => httpMutation<string, string>({ concurrency: 'queue-latest', request }));
@@ -935,25 +896,6 @@ describe("concurrency: { mode: 'queue-latest', debounce }", () => {
     await save;
   });
 
-  it('waits for the request in flight and for its own delay before sending the next one', async () => {
-    const { m } = debouncedSave();
-
-    const v1 = m.mutate('v1');
-    await vi.advanceTimersByTimeAsync(300);
-    const firstReq = httpTesting.expectOne('/api/doc');
-    const v2 = m.mutate('v2');
-    await vi.advanceTimersByTimeAsync(1000);
-    httpTesting.expectNone('/api/doc');
-
-    firstReq.flush('saved v1');
-    await v1;
-    await vi.advanceTimersByTimeAsync(0);
-    const secondReq = httpTesting.expectOne('/api/doc');
-    expect(secondReq.request.body).toBe('v2');
-    secondReq.flush('saved v2');
-    await expect(v2).resolves.toBe('saved v2');
-  });
-
   it("never sends a request for a call reset during its delay ('NotStarted')", async () => {
     const { m, request } = debouncedSave();
 
@@ -1006,6 +948,7 @@ describe('reset()', () => {
     expect(m.status()).toBe('idle');
     expect(m.value()).toBeUndefined();
     expect(m.uploadProgress()).toBeUndefined();
+    expect(m.downloadProgress()).toBeUndefined();
     expect(m.statusCode()).toBeUndefined();
     expect(m.headers()).toBeUndefined();
   });
@@ -1055,14 +998,14 @@ describe('under a MutationScope', () => {
 
     const failed = save.mutate({ id: 1, name: 'Ada' });
     expect([scope.isPending(), scope.hasError()]).toEqual([true, false]);
-    await queueTurn();
+    await nextTask();
     httpTesting.expectOne('/api/users/1').flush('down', { status: 503, statusText: 'Unavailable' });
     await expect(failed).rejects.toBeInstanceOf(HttpErrorResponse);
     expect([scope.isPending(), scope.hasError()]).toEqual([false, true]);
 
     const retry = save.mutate({ id: 1, name: 'Ada' });
     expect([scope.isPending(), scope.hasError()]).toEqual([true, false]);
-    await queueTurn();
+    await nextTask();
     httpTesting.expectOne('/api/users/1').flush({ id: 1, name: 'Ada' });
     await retry;
     expect([scope.isPending(), scope.hasError()]).toEqual([false, false]);

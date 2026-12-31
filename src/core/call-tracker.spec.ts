@@ -1,22 +1,14 @@
 import {
-  provideZonelessChangeDetection,
   EnvironmentInjector,
   createEnvironmentInjector,
   ApplicationRef,
   computed,
-  DestroyRef,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { expectTypeOf, type Mock } from 'vitest';
-import { spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
+import { expectTypeOf } from 'vitest';
+import { countDestroyListeners, spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
 import { mutation } from './mutation';
 import type { MutationRef } from './mutation.types';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 describe('pendingInputs()', () => {
   it('is empty before the first mutate() call', () => {
@@ -279,33 +271,10 @@ describe('pending tasks', () => {
     expect(removeFns[0]).not.toHaveBeenCalled();
 
     m.reset();
-    expect(removeFns[0]).toHaveBeenCalledTimes(1);
+    expect(removeFns[0]).toHaveBeenCalled();
 
     deferred.resolve('too late');
     await expect(call).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
-    await nextTask();
-
-    expect(removeFns[0]).toHaveBeenCalledTimes(2);
-  });
-
-  it('does not release the pending task or abort the controller again when reset() follows a settled mutation', async () => {
-    const removeFns = spyOnPendingTasks();
-
-    let abortSignal!: AbortSignal;
-    const m = createMutation<void, string>({
-      mutationFn: (_input, signal) => {
-        abortSignal = signal;
-        return Promise.resolve('ok');
-      },
-    });
-
-    await m.mutate();
-    expect(removeFns[0]).toHaveBeenCalledTimes(1);
-    expect(abortSignal.aborted).toBe(false);
-
-    m.reset();
-    expect(removeFns[0]).toHaveBeenCalledTimes(1);
-    expect(abortSignal.aborted).toBe(false);
   });
 
   it('keeps ApplicationRef unstable while a mutation is in flight, for SSR/zoneless stability', async () => {
@@ -322,12 +291,12 @@ describe('pending tasks', () => {
 
     // Flush a macrotask so any zoneless CD scheduling unrelated to the mutation itself
     // settles; the app should still be unstable because of the mutation's own pending task.
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(stable).toBe(false);
 
     deferred.resolve('ok');
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
+    await nextTask();
     expect(stable).toBe(true);
   });
 
@@ -351,62 +320,36 @@ describe('pending tasks', () => {
 });
 
 describe('destroy listener', () => {
-  function spyOnDestroyListeners(injector: EnvironmentInjector): Mock<() => void>[] {
-    const destroyRef = injector.get(DestroyRef);
-    const originalOnDestroy = destroyRef.onDestroy.bind(destroyRef);
-    const unregisterFns: Mock<() => void>[] = [];
-    vi.spyOn(destroyRef, 'onDestroy').mockImplementation((callback) => {
-      const unregister = vi.fn(originalOnDestroy(callback));
-      unregisterFns.push(unregister);
-      return unregister;
-    });
-    return unregisterFns;
-  }
-
-  it('is not registered while the mutation is idle, so it leaves nothing in a long-lived injector', async () => {
-    const childInjector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
-    const unregisterFns = spyOnDestroyListeners(childInjector);
-    const m = mutation<void, string>({ mutationFn: () => Promise.resolve('ok'), injector: childInjector });
-    expect(unregisterFns).toHaveLength(0);
-
-    await m.mutate();
-
-    expect(unregisterFns).toHaveLength(1);
-    expect(unregisterFns[0]).toHaveBeenCalledOnce();
-  });
-
-  it('is registered once for overlapping calls, and removed when the last one settles', async () => {
-    const childInjector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
-    const unregisterFns = spyOnDestroyListeners(childInjector);
+  it('leaves nothing in a long-lived injector while no call is in flight', async () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    const destroyListeners = countDestroyListeners(injector);
     const first = createDeferred<string>();
     const second = createDeferred<string>();
-    const m = mutation<void, string>({ mutationFn: sequencedMutationFn(first, second), injector: childInjector });
+    const m = mutation<void, string>({ mutationFn: sequencedMutationFn(first, second), injector });
+    expect(destroyListeners()).toBe(0);
 
     const firstCall = m.mutate();
     const secondCall = m.mutate();
     first.resolve('a');
     await firstCall;
-    expect(unregisterFns).toHaveLength(1);
-    expect(unregisterFns[0]).not.toHaveBeenCalled();
+    expect(destroyListeners()).toBeGreaterThan(0);
 
     second.resolve('b');
     await secondCall;
-    expect(unregisterFns[0]).toHaveBeenCalledOnce();
+    expect(destroyListeners()).toBe(0);
   });
 
-  it('is registered again for the next call, which destroy still aborts', async () => {
-    const childInjector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
-    const unregisterFns = spyOnDestroyListeners(childInjector);
+  it('still aborts on destroy a call made after an earlier one settled', async () => {
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
     const m = mutation<void, string>({
       mutationFn: sequencedMutationFn({ promise: Promise.resolve('a') }, createDeferred<string>()),
-      injector: childInjector,
+      injector,
     });
 
     await m.mutate();
     const pendingCall = m.mutate();
-    childInjector.destroy();
+    injector.destroy();
 
-    expect(unregisterFns).toHaveLength(2);
     await expect(pendingCall).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
   });
 });

@@ -7,7 +7,7 @@ import {
   type HttpFeature,
   type HttpFeatureKind,
 } from '@angular/common/http';
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { startHttpTestServer, type HttpTestServer } from '../testing/http-test-server';
 import { httpMutation } from './http-mutation';
@@ -27,10 +27,6 @@ beforeAll(async () => {
 });
 
 afterAll(() => server.close());
-
-beforeEach(() => {
-  TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection()] });
-});
 
 // `withXhr()` only exists since Angular 22, where fetch became the default; XHR is Angular 21's default.
 const { withXhr } = angularHttp as { withXhr?: () => HttpFeature<HttpFeatureKind> };

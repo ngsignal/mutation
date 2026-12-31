@@ -1,35 +1,32 @@
-import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { nextTask } from '../testing/mutation';
 import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type User } from '../testing/predicted';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import { predictedResource } from './predicted';
 import { insert, remove, update } from './predicted-changes';
 
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
-
 describe('calls in flight at the same time', () => {
   it('keeps a later rename visible when an older overlap still awaits reload', async () => {
     const { source, reload } = fakeSource(resolved([ada, bob]));
     const rename = controlledMutation<User>();
     const users = view(source, [update(rename.ref)]);
-    void rename.ref.mutate(bob);
-    void rename.ref.mutate(ada);
-    void rename.ref.mutate({ ...ada, name: 'second' });
+    const robert = { id: 'b', name: 'Robert' };
+    const latest = { id: 'a', name: 'third' };
+
+    // Slow, and on another entity: the reload the overlap asks for waits for it.
+    void rename.ref.mutate(robert);
+    void rename.ref.mutate({ id: 'a', name: 'first' });
+    void rename.ref.mutate({ id: 'a', name: 'second' });
     await rename.succeedLatest();
     await rename.succeedLatest();
 
-    const latest = { ...ada, name: 'third' };
     void rename.ref.mutate(latest);
     await rename.succeedLatest();
-    expect(users.value()).toEqual([latest, bob]);
+    expect(users.value()).toEqual([latest, robert]);
     await settled(rename.succeed());
     expect(reload).toHaveBeenCalledOnce();
-    expect(users.value()).toEqual([latest, bob]);
+    expect(users.value()).toEqual([latest, robert]);
   });
 
   it('tells a call from an earlier one with the same input: an overlap on its entity still reloads', async () => {
@@ -83,7 +80,7 @@ describe('calls in flight at the same time', () => {
 
     void rename.ref.mutate({ id: 'a', name: 'first' });
     void rename.ref.mutate({ id: 'a', name: 'second' });
-    await Promise.resolve();
+    await nextTask();
     await settled(rename.succeed());
     expect(source.value()).toEqual([{ id: 'a', name: 'first' }]);
     expect(users.value()).toEqual([{ id: 'a', name: 'second' }]);
@@ -104,7 +101,7 @@ describe('calls in flight at the same time', () => {
     void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
     void del.ref.mutate('a');
     void rename.ref.mutate({ id: 'b', name: 'Robert' });
-    await Promise.resolve();
+    await nextTask();
     await settled(rename.succeedLatest());
     await settled(rename.succeed());
     await settled(del.succeed());
@@ -193,20 +190,20 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
-  it('reloads when overlapping updates of different entities are answered with the same third one', async () => {
-    const total = (name: string): User => ({ id: 'total', name });
-    const { source, reload } = fakeSource(resolved([ada, bob, total('0')]));
-    const vote = controlledMutation<User>();
-    const otherVote = controlledMutation<User>();
-    view(source, [update(vote.ref), update(otherVote.ref)]);
+  it('reloads when overlapping updates of different entities are answered with the same third one, e.g. subtasks with their parent', async () => {
+    const subtasks = [{ id: 'design', name: 'Design' }, { id: 'build', name: 'Build' }];
+    const parent = (name: string): User => ({ id: 'parent', name });
+    const { source, reload } = fakeSource(resolved([...subtasks, parent('Release: 0/2 done')]));
+    const complete = controlledMutation<User>();
+    view(source, [update(complete.ref)]);
 
-    void vote.ref.mutate(ada);
-    void otherVote.ref.mutate(bob);
-    // The server counted `vote` first, but its response lands last.
-    await settled(otherVote.succeedWith(total('2')));
-    await settled(vote.succeedWith(total('1')));
+    void complete.ref.mutate({ id: 'design', name: 'Design ✓' });
+    void complete.ref.mutate({ id: 'build', name: 'Build ✓' });
+    // The server completed `design` first, but its response lands last.
+    await settled(complete.succeedLatestWith(parent('Release: 2/2 done')));
+    await settled(complete.succeedWith(parent('Release: 1/2 done')));
 
-    expect(source.value()).toEqual([ada, bob, total('2')]);
+    expect(source.value()).toEqual([...subtasks, parent('Release: 2/2 done')]);
     expect(reload).toHaveBeenCalledOnce();
   });
 

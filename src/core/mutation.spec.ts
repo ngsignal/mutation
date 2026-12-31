@@ -1,5 +1,4 @@
 import {
-  provideZonelessChangeDetection,
   EnvironmentInjector,
   createEnvironmentInjector,
   ErrorHandler,
@@ -22,16 +21,10 @@ import {
   stepsArb,
   wrongCallbacks,
 } from '../testing/lifecycle-run';
-import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, queueTurn, spyOnPendingTasks } from '../testing/mutation';
+import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, spyOnPendingTasks } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import type { MutationRef } from './mutation.types';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 describe('lifecycle', () => {
   it('rejects when mutationFn resets its own mutation before returning', async () => {
@@ -263,7 +256,6 @@ describe('input', () => {
     await call;
     expect(m.input()).toBe('task');
   });
-
 });
 
 describe('returned promise', () => {
@@ -274,7 +266,7 @@ describe('returned promise', () => {
       const m = createMutation<void, string>({ mutationFn: () => Promise.reject(new Error('boom')) });
 
       void m.mutate();
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await nextTask();
 
       expect(m.status()).toBe('error');
       expect(unhandled).not.toHaveBeenCalled();
@@ -363,17 +355,17 @@ describe('reset()', () => {
     m.reset();
 
     resolved.resolve('too late');
-    rejected.reject(new DOMException('Aborted', 'AbortError'));
+    rejected.reject(new Error('server error'));
     await expect(resolvedCall).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
+    await expect(rejectedCall).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
     await nextTask();
-    await rejectedCall.catch(() => undefined);
 
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onError).not.toHaveBeenCalled();
     expect(onSettled).not.toHaveBeenCalled();
   });
 
-  it('does not call the callbacks of a call still queued when it runs', async () => {
+  it('does not call the callbacks of a call still queued', async () => {
     const first = createDeferred<string>();
     const onError = vi.fn();
     const onSettled = vi.fn();
@@ -386,7 +378,7 @@ describe('reset()', () => {
 
     const runningCall = m.mutate();
     const queuedCall = m.mutate();
-    await queueTurn();
+    await nextTask();
     m.reset();
     first.resolve('first');
 
@@ -406,32 +398,23 @@ describe('reset()', () => {
     expect(await outcomeAfterATask(call)).toMatchObject({ rejected: { name: 'AbortError', message: 'Aborted' } });
   });
 
-  it("rejects a call in flight with the 'Aborted' reason, whatever its mutationFn settles with afterwards", async () => {
-    const resolved = createDeferred<string>();
-    const rejected = createDeferred<string>();
-    const m = createMutation<void, string>({ mutationFn: sequencedMutationFn(resolved, rejected) });
-
-    const resolvedCall = m.mutate();
-    const rejectedCall = m.mutate();
-    m.reset();
-    resolved.resolve('written');
-    rejected.reject(new Error('server error'));
-
-    await expect(resolvedCall).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
-    await expect(rejectedCall).rejects.toMatchObject({ name: 'AbortError', message: 'Aborted' });
-  });
-
-  it('runs no callback when reset() runs after mutationFn resolves but before the call commits', async () => {
+  it.each([0, 1, 2, 3, 4])('runs no callback after a reset() made %i microtasks after the response', async (microtasks) => {
     const deferred = createDeferred<string>();
-    const onSuccess = vi.fn();
-    const m = createMutation<void, string>({ mutationFn: () => deferred.promise, onSuccess });
+    const log: string[] = [];
+    const m = createMutation<void, string>({
+      mutationFn: () => deferred.promise,
+      onSuccess: () => log.push('onSuccess'),
+      onSettled: () => log.push('onSettled'),
+    });
 
-    const call = m.mutate();
-    void deferred.promise.then(() => m.reset());
+    void m.mutate();
     deferred.resolve('written');
-    await call;
+    for (let elapsed = 0; elapsed < microtasks; elapsed++) await Promise.resolve();
+    m.reset();
+    log.push('reset');
+    await nextTask();
 
-    expect(onSuccess).not.toHaveBeenCalled();
+    expect(log.at(-1)).toBe('reset');
     expect(m.status()).toBe('idle');
   });
 
@@ -714,28 +697,6 @@ describe('injector option', () => {
 
     expect(onSuccess).not.toHaveBeenCalled();
     expect(onSettled).not.toHaveBeenCalled();
-  });
-
-  it('rejects a mutate() call with the abort error when the injector is destroyed mid-flight', async () => {
-    const deferred = createDeferred<string>();
-    const parentInjector = TestBed.inject(EnvironmentInjector);
-    const childInjector = createEnvironmentInjector([], parentInjector);
-
-    const m = mutation<void, string>({
-      mutationFn: (_input, signal) => {
-        signal.addEventListener('abort', () => {
-          deferred.reject(new DOMException('Aborted', 'AbortError'));
-        });
-        return deferred.promise;
-      },
-      injector: childInjector,
-    });
-
-    const call = m.mutate();
-
-    childInjector.destroy();
-
-    await expect(call).rejects.toMatchObject({ name: 'AbortError' });
   });
 
   it("rejects a call in flight at once with the 'Aborted' reason when the injector is destroyed, even if mutationFn ignores its AbortSignal", async () => {

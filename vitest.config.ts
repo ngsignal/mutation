@@ -4,6 +4,7 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     globals: true,
+    restoreMocks: true,
     setupFiles: ['./setup-vitest.ts'],
     include: ['src/**/*.spec.ts'],
     coverage: {

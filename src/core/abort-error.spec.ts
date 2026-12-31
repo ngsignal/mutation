@@ -1,16 +1,9 @@
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { expectTypeOf } from 'vitest';
-import { createMutation, queueTurn } from '../testing/mutation';
+import { createMutation, nextTask } from '../testing/mutation';
 import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
-import { mutationQueue } from './mutation-queue';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 const pending = () => new Promise<string>(() => undefined);
 
@@ -29,7 +22,7 @@ describe('wasNeverSent()', () => {
 
     void m.mutate();
     const queuedCall = m.mutate();
-    await queueTurn();
+    await nextTask();
     m.reset();
     const error: unknown = await queuedCall.catch((e: unknown) => e);
 
@@ -96,20 +89,6 @@ describe('wasNeverSent()', () => {
 
     expect(innerNeverSent).toBe(true);
     expect(wasNeverSent(error)).toBe(false);
-  });
-
-  it("is true for a call still waiting in a shared queue when its mutation is reset", async () => {
-    const queue = mutationQueue();
-    const first = createMutation<void, string>({ mutationFn: pending, concurrency: queue });
-    const second = createMutation<void, string>({ mutationFn: pending, concurrency: queue });
-
-    void first.mutate();
-    const queuedCall = second.mutate();
-    await queueTurn();
-    second.reset();
-    const error: unknown = await queuedCall.catch((e: unknown) => e);
-
-    expect(wasNeverSent(error)).toBe(true);
   });
 
   it('is false for a value that is not an error', () => {

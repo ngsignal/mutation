@@ -6,6 +6,17 @@ Vitest + jsdom, global setup in `setup-vitest.ts`, one spec file per source file
 Tests use `TestBed` for an injection context, and
 `runInInjectionContext` or an explicit `injector` when the call happens outside one.
 
+A refactoring that no caller can see must break no test:
+
+- wait with `nextTask()`, never by counting microtasks: a single spec, in `mutation-queue.spec.ts`,
+  pins the one microtask the queue adds. To test a race with a response, sweep the
+  positions with `it.each` and assert what holds at every one;
+- assert what a caller sees (signals, promise, callbacks, requests, `whenStable()`), not how often an
+  internal function ran. The exceptions are leaks, which show nowhere else (`spyOnPendingTasks`,
+  `countDestroyListeners`);
+- no `expect()` inside a `mutationFn` or a `request()`: it only rejects the call. Record, then
+  assert outside. No condition around an assertion either: write a second test.
+
 `mutation()` is tested through its public API, in the spec of the source file behind each
 behavior: `concurrency.spec.ts` (supersession, the concurrency modes, property-based tests),
 `call-tracker.spec.ts` (`pendingInputs()`, `isPending()`, pending tasks) and `mutation.spec.ts`
@@ -15,7 +26,9 @@ behavior: `concurrency.spec.ts` (supersession, the concurrency modes, property-b
 `predictedResource()` follows the same rule: `predicted-changes.spec.ts` (what `insert()`,
 `update()` and `remove()` show and write, keys), `predicted-contention.spec.ts` (calls in flight
 at the same time) and `predicted.spec.ts` (reloads, real resources, the fast-check models, types).
-Their helpers (`fakeSource`, `controlledMutation`, `view`) are in `src/testing/predicted.ts`.
+Their helpers (`fakeSource`, `controlledMutation`, `view`) are in `src/testing/predicted.ts`, and
+`src/testing/predicted.spec.ts` runs the same tests on `fakeSource` and on Angular's `resource()`:
+extend it when the fake learns something new.
 
 Unit specs use `HttpClientTestingBackend`, which hides backend differences. The one exception
 to "one spec file per source file" is `*.integration.spec.ts`: real requests to the local server

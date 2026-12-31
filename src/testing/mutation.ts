@@ -1,4 +1,4 @@
-import { PendingTasks } from '@angular/core';
+import { DestroyRef, PendingTasks, type EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import type { Mock } from 'vitest';
 import { mutation } from '../core/mutation';
@@ -15,6 +15,23 @@ export function spyOnPendingTasks(): Mock<() => void>[] {
     return spy;
   });
   return removeFns;
+}
+
+/** Counts the destroy listeners `injector` holds from now on: a leaked one shows nowhere else. */
+export function countDestroyListeners(injector: EnvironmentInjector): () => number {
+  const destroyRef = injector.get(DestroyRef);
+  const onDestroy = destroyRef.onDestroy.bind(destroyRef);
+  const registered = new Set<() => void>();
+  vi.spyOn(destroyRef, 'onDestroy').mockImplementation((callback) => {
+    const unregister = onDestroy(callback);
+    const remove = () => {
+      registered.delete(remove);
+      unregister();
+    };
+    registered.add(remove);
+    return remove;
+  });
+  return () => registered.size;
 }
 
 export function createDeferred<T>() {
@@ -44,7 +61,10 @@ export function sequencedMutationFn<T>(
   return () => deferredCalls[callIndex++].promise;
 }
 
-/** Waits for the next macrotask, e.g. for a `mutationFn` settled after its call was aborted. */
+/**
+ * Waits for the next macrotask, whatever number of microtasks the library takes in between: a queue
+ * has then started the call at its head, and an aborted `mutationFn` has settled.
+ */
 export function nextTask(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -55,9 +75,4 @@ export function outcomeAfterATask(promise: Promise<unknown>): Promise<{ resolved
     promise.then((resolved) => ({ resolved }), (rejected: unknown) => ({ rejected })),
     nextTask().then(() => 'pending' as const),
   ]);
-}
-
-/** Lets a `'queue'` mutation start the mutationFn of the call at its head, a microtask after `mutate()`. */
-export function queueTurn(): Promise<void> {
-  return Promise.resolve();
 }

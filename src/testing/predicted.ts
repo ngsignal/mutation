@@ -19,13 +19,14 @@ export function resolved<T>(value: T): ResourceSnapshot<T> {
 
 /**
  * A source whose snapshot the test sets by hand. Its `reload()` behaves like Angular's: ignored when
- * idle or loading, else the source is reloading until the test sets the server's answer.
+ * idle, loading or reloading, else the source is reloading until the test sets the server's answer.
+ * `predicted.spec.ts`, next to this file, checks it against a real `resource()`.
  */
 export function fakeSource<T>(initial: ResourceSnapshot<T>) {
   const snapshot = signal(initial);
   const reload = vi.fn(() => {
     const current = untracked(snapshot);
-    if (current.status === 'idle' || current.status === 'loading') {
+    if (current.status === 'idle' || current.status === 'loading' || current.status === 'reloading') {
       return false;
     }
     snapshot.set({ status: 'reloading', value: current.status === 'error' ? (undefined as T) : current.value });
@@ -68,6 +69,11 @@ export function controlledMutation<TInput, TOutput = TInput>(
     succeedLatest: () => {
       const { deferred, input } = pending.pop()!;
       deferred.resolve(input as unknown as TOutput);
+      return nextTask();
+    },
+    /** Both: the latest call, with an answer given as is. */
+    succeedLatestWith: (output: TOutput) => {
+      pending.pop()!.deferred.resolve(output);
       return nextTask();
     },
     fail: () => {

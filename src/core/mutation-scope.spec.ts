@@ -1,11 +1,9 @@
 import {
   Component,
   createEnvironmentInjector,
-  DestroyRef,
   EnvironmentInjector,
   inject,
   PLATFORM_ID,
-  provideZonelessChangeDetection,
   runInInjectionContext,
   type Injector,
   type Provider,
@@ -15,17 +13,11 @@ import { By } from '@angular/platform-browser';
 import { provideRouter, Router, RouterOutlet, type Routes } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
 import fc from 'fast-check';
-import { createDeferred, nextTask, outcomeAfterATask, queueTurn, sequencedMutationFn } from '../testing/mutation';
+import { countDestroyListeners, createDeferred, nextTask, outcomeAfterATask, sequencedMutationFn } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import { MutationScope, provideMutationScope } from './mutation-scope';
 import type { MutationOptions } from './mutation.types';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 /** An injector standing for a route's `providers`, child of `parent` (the root injector by default). */
 function createScopeInjector(providers: Provider[] = [provideMutationScope()], parent?: EnvironmentInjector) {
@@ -124,7 +116,7 @@ describe('MutationScope', () => {
     expect(scope.isPending()).toBe(false);
   });
 
-  it("counts a call waiting in a 'queue' and the one replaced by 'queue-latest' until it leaves", async () => {
+  it("stays pending until the call waiting in a 'queue-latest' settles, whatever call it replaced", async () => {
     const injector = createScopeInjector();
     const scope = injector.get(MutationScope);
     const first = createDeferred<string>();
@@ -265,7 +257,7 @@ describe('MutationScope', () => {
 
     const aCall = a.mutate();
     const bCall = b.mutate();
-    await queueTurn();
+    await nextTask();
     expect(second.get(MutationScope).isPending()).toBe(true);
 
     running.resolve('a');
@@ -304,19 +296,24 @@ describe("provideMutationScope({ beforeUnload: true })", () => {
     expect(unloadIsBlocked()).toBe(false);
   });
 
-  it('sets its listener once, however many calls are pending', () => {
-    const addEventListener = vi.spyOn(window, 'addEventListener');
+  it('still asks while another call is pending', async () => {
     const injector = createScopeInjector([provideMutationScope({ beforeUnload: true })]);
-    const m = createMutationIn<void, string>(injector, { mutationFn: () => new Promise(() => undefined) });
+    const first = createDeferred<string>();
+    const second = createDeferred<string>();
+    const m = createMutationIn<void, string>(injector, { mutationFn: sequencedMutationFn(first, second) });
 
-    void m.mutate();
-    void m.mutate();
+    const firstCall = m.mutate();
+    const secondCall = m.mutate();
+    first.resolve('ok');
+    await firstCall;
+    expect(unloadIsBlocked()).toBe(true);
 
-    expect(addEventListener.mock.calls.filter(([type]) => type === 'beforeunload')).toHaveLength(1);
-    m.reset();
+    second.resolve('ok');
+    await secondCall;
+    expect(unloadIsBlocked()).toBe(false);
   });
 
-  it('removes its listener when its injector is destroyed, even with a call still pending', () => {
+  it('stops asking once its injector is destroyed, even with a call still pending', () => {
     const scopeInjector = createScopeInjector([provideMutationScope({ beforeUnload: true })]);
     // A child environment injector outlives its parent's destroy(): its call stays pending.
     const childInjector = createEnvironmentInjector([], scopeInjector);
@@ -425,25 +422,16 @@ describe('MutationScope.hasError()', () => {
     expect(scopeInjector.get(MutationScope).hasError()).toBe(false);
   });
 
-  it('stops listening to destroy once the mutation is no longer in error', async () => {
-    const scopeInjector = createScopeInjector();
-    const componentInjector = createEnvironmentInjector([], scopeInjector);
-    const destroyRef = componentInjector.get(DestroyRef);
-    const original = destroyRef.onDestroy.bind(destroyRef);
-    const unregisters: Array<ReturnType<typeof vi.fn>> = [];
-    vi.spyOn(destroyRef, 'onDestroy').mockImplementation((callback) => {
-      const unregister = vi.fn(original(callback));
-      unregisters.push(unregister);
-      return unregister;
-    });
+  it('leaves nothing in a long-lived injector once the mutation is no longer in error', async () => {
+    const componentInjector = createEnvironmentInjector([], createScopeInjector());
+    const destroyListeners = countDestroyListeners(componentInjector);
     const m = createMutationIn<void, string>(componentInjector, { mutationFn: fail });
 
     await expect(m.mutate()).rejects.toThrow();
-    const listeningWhileInError = unregisters.at(-1);
-    expect(listeningWhileInError).not.toHaveBeenCalled();
+    expect(destroyListeners()).toBeGreaterThan(0);
 
     m.reset();
-    expect(listeningWhileInError).toHaveBeenCalledOnce();
+    expect(destroyListeners()).toBe(0);
   });
 
   it('counts the other mutations right when a destroyed one in error is reset', async () => {
@@ -634,6 +622,7 @@ describe('with the Router', () => {
     deferred.resolve('saved');
     expect(await navigation).toBe(true);
   });
+
   it('works from a class guard provided with the scope in the route', async () => {
     const deferred = createDeferred<string>();
     editorServer = () => deferred.promise;
@@ -695,6 +684,7 @@ describe('with the Router', () => {
     await call;
     expect(await router.navigateByUrl('/other')).toBe(true);
   });
+
   it('is clean when coming back to the route, after leaving with a write in flight', async () => {
     editorServer = () => new Promise(() => undefined);
     const { editor, router } = await openEditor([{ path: 'edit', component: Editor, providers: [provideMutationScope()] }]);

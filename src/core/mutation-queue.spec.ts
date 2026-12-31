@@ -1,6 +1,6 @@
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { EnvironmentInjector, createEnvironmentInjector, provideZonelessChangeDetection } from '@angular/core';
+import { EnvironmentInjector, createEnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import fc from 'fast-check';
 import { Subject } from 'rxjs';
@@ -17,7 +17,7 @@ let httpTesting: HttpTestingController;
 
 beforeEach(() => {
   TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+    providers: [provideHttpClient(), provideHttpClientTesting()],
   });
   httpTesting = TestBed.inject(HttpTestingController);
 });
@@ -63,6 +63,18 @@ describe('mutationQueue() shared by several mutations', () => {
 
     writes.resolve('remove');
     await expect(removeCall).resolves.toBe('remove-done');
+  });
+
+  // The only spec that counts microtasks: the queue adds one and no more, see allSettled().
+  it('starts a call with nothing ahead one microtask after mutate()', async () => {
+    const writes = manualWrites();
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: mutationQueue() });
+
+    void save.mutate('a');
+    expect(writes.started).toEqual([]);
+    await Promise.resolve();
+
+    expect(writes.started).toEqual(['a']);
   });
 
   it("sends an httpMutation()'s request only once the call ahead, from a mutation(), has settled", async () => {

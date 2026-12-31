@@ -56,6 +56,24 @@ export default [
     },
   },
   {
+    // The main entry can't load an optional peer: `src/index.spec.ts` only sees the adapters.
+    files: ['src/index.ts', 'src/core/**/*.ts'],
+    ignores: ['src/**/*.spec.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          patterns: [
+            {
+              group: ['rxjs', 'rxjs/*', '@angular/common', '@angular/common/*'],
+              message: 'Optional peer: allowed in src/http, src/rxjs-interop and src/internal only.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
     files: ['src/**/*.spec.ts'],
     plugins: {
       vitest,

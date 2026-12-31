@@ -11,16 +11,16 @@ vi.mock('./http/http-mutation.js', () => {
 
 describe('main entry point', () => {
   it('only exposes mutation(), mutationQueue(), wasNeverSent(), the mutation scope and the predicted resource', () => {
-    expect(Object.keys(mainEntry)).toEqual([
+    expect(Object.keys(mainEntry).sort()).toEqual([
+      'MutationScope',
+      'insert',
       'mutation',
       'mutationQueue',
-      'wasNeverSent',
-      'MutationScope',
-      'provideMutationScope',
       'predictedResource',
-      'insert',
-      'update',
+      'provideMutationScope',
       'remove',
+      'update',
+      'wasNeverSent',
     ]);
   });
 });

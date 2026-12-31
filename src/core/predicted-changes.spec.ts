@@ -1,4 +1,3 @@
-import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import fc from 'fast-check';
 import { ada, bob, controlledMutation, fakeSource, resolved, settled, view, type FakeSource, type User } from '../testing/predicted';
@@ -6,12 +5,6 @@ import { mutation } from './mutation';
 import { predictedResource } from './predicted';
 import { insert, remove, update } from './predicted-changes';
 import type { PredictedMutation } from './predicted.types';
-
-beforeEach(() => {
-  TestBed.configureTestingModule({
-    providers: [provideZonelessChangeDetection()],
-  });
-});
 
 describe('insert()', () => {
   it('shows a pending input at the end of the list, and drops it when the call fails', async () => {

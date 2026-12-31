@@ -160,6 +160,11 @@ readonly removeAll = httpMutation<void, void>(
 );
 ```
 
+For a bulk edit, use `mutationQueue({ limit: 4 })` in place of `mutationQueue()` above.
+At most four documents save at once, and each document still saves in order. With a limit of
+two, submitting A1, A2, B1 starts A1 and B1 together. A2 only needs a slot once A1 finishes.
+This bounds concurrent requests. It does not bound the number of inputs waiting in memory.
+
 Pitfalls:
 
 - **Deadlock**: a `mutationFn` that calls a mutation of its own queue and waits for it never

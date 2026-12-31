@@ -86,7 +86,8 @@ signals follow the latest call, and every call runs its callbacks, `isLatest` te
 latest version (autosave, with optional `debounce` and `maxWait`, per document with a key), `'drop'` against double
 submits.
 A `mutationQueue()` orders writes across mutations, and a key gives one queue per entity: the
-saves of one document stay in order, the other documents save at once. After a timeout, only the server
+saves of one document stay in order, other documents can save in parallel. Use
+`mutationQueue({ limit: 4 })` to save up to four at once. After a timeout, only the server
 can refuse [a late write](./docs/RECIPES.md#late-writes).
 
 ```ts

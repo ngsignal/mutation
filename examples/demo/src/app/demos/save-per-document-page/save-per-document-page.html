@@ -2,7 +2,8 @@
   Saving several documents: the saves of one document must stay in order, but needn't wait for
   another document's. <code>{{ '{' }} queue, key {{ '}' }}</code> gives each document its own line
   in a <code>mutationQueue()</code>; a call without a key, such as Delete all, waits for every
-  document.
+  document. Here <code>limit: 2</code> lets both documents save together. Set it to 1 in the
+  example source to make B wait for a slot even when it has no earlier save.
   <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/save-per-document-page/save-per-document-demo.ts">Source</a>
 </p>
 

@@ -426,6 +426,98 @@ describe('mutationQueue() with a key', () => {
   });
 });
 
+describe('mutationQueue({ limit })', () => {
+  it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects a limit of %s', (limit) => {
+    expect(() => mutationQueue({ limit })).toThrow(RangeError);
+  });
+
+  it('shares slots across mutations without letting a blocked key take one', async () => {
+    const queue = mutationQueue({ limit: 2 });
+    const writes = manualWrites();
+    const concurrency = { queue, key: (input: string) => input[0] };
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const remove = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const a = save.mutate('A1');
+    const again = save.mutate('A2');
+    const b = remove.mutate('B');
+    const c = remove.mutate('C');
+    const d = save.mutate('D');
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B']);
+    expect(save.pendingInputs()).toEqual(['A1', 'A2', 'D']);
+
+    writes.reject('B');
+    await expect(b).rejects.toThrow('B failed');
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B', 'C']);
+    writes.resolve('A1');
+    await a;
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B', 'C', 'D']);
+    writes.resolve('C');
+    await c;
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B', 'C', 'D', 'A2']);
+    writes.resolve('D');
+    writes.resolve('A2');
+    await Promise.all([d, again]);
+    await nextTask();
+    expect(writeQueueOf(queue).tails.size).toBe(0);
+  });
+
+  it('forgets a cancelled waiter but holds the slot of an aborted write until it settles', async () => {
+    const queue = mutationQueue({ limit: 1 });
+    const writes = manualWrites();
+    const concurrency = { queue, key: (id: string) => id };
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const remove = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const a = save.mutate('A');
+    const b = save.mutate('B');
+    const c = remove.mutate('C');
+    await nextTask();
+    save.reset();
+    await expect(a).rejects.toMatchObject({ message: 'Aborted' });
+    await expect(b).rejects.toMatchObject({ message: 'NotStarted' });
+    await nextTask();
+    expect(writes.started).toEqual(['A']);
+    writes.resolve('A');
+    await nextTask();
+    expect(writes.started).toEqual(['A', 'C']);
+    writes.resolve('C');
+    await expect(c).resolves.toBe('C-done');
+  });
+
+  it('keeps a barrier behind all earlier writes and releases a slot on synchronous failure', async () => {
+    const queue = mutationQueue({ limit: 1 });
+    const writes = manualWrites();
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { queue, key: (id) => id },
+    });
+    const clear = createMutation<void, void>({
+      concurrency: queue,
+      mutationFn: () => {
+        writes.started.push('clear');
+        throw new Error('failed');
+      },
+    });
+    void save.mutate('A');
+    void save.mutate('B');
+    const barrier = clear.mutate();
+    const c = save.mutate('C');
+    await nextTask();
+    writes.resolve('A');
+    await nextTask();
+    expect(writes.started).toEqual(['A', 'B']);
+    writes.resolve('B');
+    await expect(barrier).rejects.toThrow('failed');
+    await nextTask();
+    expect(writes.started).toEqual(['A', 'B', 'clear', 'C']);
+    writes.resolve('C');
+    await expect(c).resolves.toBe('C-done');
+  });
+});
+
 describe('mutationQueue() properties', () => {
   it('keeps conflicting calls in call order, starts every call not reset while queued, and settles each as expected', async () => {
     await fc.assert(

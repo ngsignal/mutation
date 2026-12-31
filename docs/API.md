@@ -175,6 +175,12 @@ the same with the three functions: see
 [Ordering writes across mutations](./RECIPES.md#ordering-writes-across-mutations) for examples and
 pitfalls.
 
+`mutationQueue({ limit: 4 })` allows up to four concurrent writes across all mutations sharing
+that queue. The limit must be a positive safe integer (otherwise creation throws a `RangeError`).
+By default there is no cap. Only the head of each key competes for a slot, in readiness order.
+Calls without a key still wait for every key. An aborted request holds its slot until the
+underlying task settles, even if `mutate()` has already rejected.
+
 A queued call leaves once the callbacks of the call ahead have run, so it can read what they stored.
 
 A call made after a reset waits for the aborted call in flight to settle. Pass the abort signal on to

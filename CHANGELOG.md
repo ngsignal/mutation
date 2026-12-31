@@ -4,6 +4,8 @@
 
 - Feature: `maxWait` bounds the debounce of `'queue-latest'` per key during continuous typing.
   See [Autosaving](./docs/RECIPES.md#autosaving).
+- Feature: `mutationQueue({ limit: 4 })` caps simultaneous writes across keys on the same queue.
+  See [Ordering writes across mutations](./docs/RECIPES.md#ordering-writes-across-mutations).
 
 ## 0.15.0
 

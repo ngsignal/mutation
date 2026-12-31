@@ -12,7 +12,7 @@ import { Draft, createFakeDocumentServer } from '../../shared/fake-api';
 export class SavePerDocumentDemo {
   protected readonly server = createFakeDocumentServer();
   // #region code
-  private readonly documentWrites = mutationQueue();
+  private readonly documentWrites = mutationQueue({ limit: 2 });
   // #endregion
   private edits = 0;
 

@@ -150,7 +150,7 @@ export const routes: Routes = [
     title: 'Optimistic update',
     data: {
       description:
-        'Showing an Angular write at once: predictedResource() applies the pending mutation() calls over a resource(), with nothing to roll back on failure.',
+        'Show pending Angular writes with predictedResource() and use maxReloadDelay to refresh the list while edits continue.',
     },
   },
   {

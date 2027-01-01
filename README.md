@@ -101,7 +101,8 @@ readonly save = mutation((draft: Draft, abortSignal) => this.api.save(draft, abo
 
 `predictedResource()` (experimental) shows the pending calls over a `resource()`: a rename shows at
 once, a deleted row hides. Once a call succeeds, the server's response is written into the resource.
-A failed one leaves the view, and the resource reloads. See
+A failed one leaves the view, and the resource reloads once all writes finish. If edits keep
+coming, set `maxReloadDelay` to limit how long the reload waits for them. See
 [the recipe](./docs/RECIPES.md#optimistic-updates).
 
 ```ts

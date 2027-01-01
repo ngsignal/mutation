@@ -14,7 +14,7 @@ import {
 } from '@angular/core';
 import { onMutationCalls, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
 import { resolveInjector } from './injector.js';
-import { keyReader, type Change, type KeyedChanges } from './predicted-changes.js';
+import { keyOfInput, keyReader, type Change, type KeyedChanges } from './predicted-changes.js';
 import { trackContention } from './predicted-contention.js';
 import type { PredictedKeyOption, PredictedListOptions, PredictedObjectOptions, PredictedResource } from './predicted.types.js';
 
@@ -44,12 +44,6 @@ interface View extends KeyedChanges {
   readonly source: Source<unknown>;
 }
 
-/** What a view remembers of its calls: the successful ones waiting for a reload, and whether one is wanted. */
-interface Tracking {
-  readonly confirmed: WritableSignal<readonly ConfirmedCall[]>;
-  readonly reloadWanted: WritableSignal<boolean>;
-}
-
 /** The creations made before the source's params last changed: their entity may not belong to its new list. */
 type OutdatedCalls = Pick<WeakSet<CallRef>, 'has'>;
 
@@ -58,7 +52,8 @@ type SuccessfulCall = Extract<SettledCall, { ok: true }>;
 /**
  * Shows the pending calls of mutations over `source`, kept private. A successful call writes
  * its response into the source; overlapping calls on the same entity, a failure, an abort after the
- * request left or `reload: true` reload it instead, once per burst.
+ * request left or `reload: true` reload it instead. By default a burst reloads once it ends.
+ * Set `maxReloadDelay` in milliseconds to also refresh during continuous writes.
  *
  * Must run in an injection context, or receive `options.injector`.
  *
@@ -91,7 +86,11 @@ export function predictedResource(
 ): PredictedResource<unknown> {
   const injector = resolveInjector(options, predictedResource);
   const view: View = { source, changes: options.mutations as readonly unknown[] as readonly Change[], key: keyReader(options.key) };
-  const { confirmed, outdated } = trackCalls(view, injector);
+  const { maxReloadDelay } = options;
+  if (maxReloadDelay !== undefined && (!Number.isInteger(maxReloadDelay) || maxReloadDelay < 0 || maxReloadDelay > 2 ** 31 - 1)) {
+    throw new RangeError('maxReloadDelay must be an integer between 0 and 2147483647 milliseconds');
+  }
+  const { confirmed, outdated } = trackCalls(view, injector, maxReloadDelay);
 
   const snapshot = computed((): ResourceSnapshot<unknown> => {
     const current = source.snapshot();
@@ -110,13 +109,14 @@ export function predictedResource(
 function trackCalls(
   view: View,
   injector: Injector,
+  maxReloadDelay: number | undefined,
 ): { readonly confirmed: Signal<readonly ConfirmedCall[]>; readonly outdated: Signal<OutdatedCalls> } {
   const { source, changes } = view;
-  const tracking: Tracking = { confirmed: signal<readonly ConfirmedCall[]>([]), reloadWanted: signal(false) };
-  const { confirmed, reloadWanted } = tracking;
+  const confirmed = signal<readonly ConfirmedCall[]>([]);
   const contention = trackContention(view);
   const outdated = trackOutdatedCalls(view, confirmed, injector);
 
+  const requestReload = scheduleReload(view, confirmed, injector, maxReloadDelay);
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
       sent: (call) => {
@@ -127,7 +127,7 @@ function trackCalls(
       landed: (call) => contention.landed(call),
       aborted: () => {
         contention.aborted();
-        reloadWanted.set(true);
+        requestReload();
       },
       settled: (settled) => {
         // An older prediction still awaiting reload would mask a direct write to the same entity.
@@ -141,13 +141,12 @@ function trackCalls(
         if (settled.ok && !isOutdated) {
           confirmed.update((calls) => [...calls, { change, call: settled.call, owesReload: true }]);
         }
-        reloadWanted.set(true);
+        requestReload();
       },
     }),
   );
   injector.get(DestroyRef).onDestroy(() => stops.forEach((stop) => stop()));
 
-  reloadWhenQuiet(view, tracking, injector);
   forgetOnceReloaded(source, confirmed, injector);
   return { confirmed, outdated };
 }
@@ -204,29 +203,63 @@ function writeResponse({ source, key }: View, change: Change, { call, output }: 
 }
 
 /**
- * Reloads the source once a reload is wanted, no call is pending and its load ended, since Angular
- * ignores `reload()` during a load: one reload per burst.
+ * A pending edit replayed over a fresh response could hide a later success on the same row.
+ * Keep that success in the replay until the earlier edit settles. Use the same order as applyChanges().
  */
-function reloadWhenQuiet({ source, changes }: View, { confirmed, reloadWanted }: Tracking, injector: Injector): void {
+function earlierEdits({ changes, key }: View) {
+  const first = new Map<unknown, { change: Change; order: number }>();
+  for (const change of changes) {
+    for (const call of pendingCallsOf(change.pendingInputs)) {
+      const id = keyOfInput(call.input, key);
+      if (id !== undefined && !first.has(id)) first.set(id, { change, order: call.order });
+    }
+  }
+  return ({ change, call }: ConfirmedCall) => {
+    const earlier = first.get(keyOfInput(call.input, key));
+    if (!earlier) return false;
+    return earlier.change === change ? earlier.order < call.order : changes.indexOf(earlier.change) < changes.indexOf(change);
+  };
+}
+
+/** One deadline per requested reload. Angular ignores reload() during a load, even after the deadline. */
+function scheduleReload(view: View, confirmed: WritableSignal<readonly ConfirmedCall[]>, injector: Injector, delay: number | undefined) {
+  const { source, changes } = view;
+  const state = signal<'idle' | 'waiting' | 'due' | 'quiet'>('idle');
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  injector.get(DestroyRef).onDestroy(() => clearTimeout(timer));
+
   effect(
     () => {
-      if (!reloadWanted() || hasPendingCalls(changes) || source.isLoading()) {
-        return;
-      }
+      const request = state();
+      if (request === 'idle' || source.isLoading()) return;
+      const pending = hasPendingCalls(changes);
+      if (pending && request !== 'due') return;
+
       untracked(() => {
-        reloadWanted.set(false);
-        if (source.reload()) {
-          // Each call now shows until the reload ends, when the source's value changes.
-          const value = source.value();
-          confirmed.update((calls) => calls.map((call) => (call.owesReload ? { ...call, owesReload: false, sourceValue: value } : call)));
-        } else {
-          // Idle: no request, so nothing to reload or to wait for.
+        clearTimeout(timer);
+        state.set('idle');
+        if (!source.reload()) {
           confirmed.set([]);
+          return;
         }
+        const sourceValue = source.value();
+        const calls = confirmed().filter((entry) => entry.owesReload);
+        const keep = pending && calls.length ? earlierEdits(view) : undefined;
+        confirmed.set(calls.map((entry) => (keep?.(entry) ? entry : { ...entry, owesReload: false, sourceValue })));
+        // A queued predecessor may be cancelled without a settlement. Finish reconciling on quiet
+        // in that case, without starting a polling loop while it is still pending.
+        if (confirmed().some((entry) => entry.owesReload)) state.set('quiet');
       });
     },
     { injector },
   );
+
+  return () => {
+    const current = untracked(state);
+    if (current === 'waiting' || current === 'due') return;
+    state.set(delay === 0 ? 'due' : 'waiting');
+    if (delay) timer = setTimeout(() => state.set('due'), delay);
+  };
 }
 
 /**

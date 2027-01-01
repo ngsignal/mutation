@@ -34,6 +34,7 @@ export class OptimisticDemo {
   // The only resource the template reads: the calls applied, then the server's answers written in.
   protected readonly users = predictedResource(this.source, {
     key: 'id',
+    maxReloadDelay: 500,
     mutations: [update(this.renameUser), remove(this.deleteUser)],
   });
   // #endregion

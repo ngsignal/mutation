@@ -50,6 +50,7 @@ private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetch
 
 readonly users = predictedResource(this.source, {
   key: 'id',
+  maxReloadDelay: 5000,
   mutations: [update(this.renameUser), remove(this.deleteUser)],
 });
 ```
@@ -59,6 +60,11 @@ readonly users = predictedResource(this.source, {
 ```
 
 Nothing to roll back: a failed call leaves the view, and the row shows again in place.
+
+Suppose a delete fails while another row keeps autosaving. By default the list waits for every
+save to finish before it reloads. Here the failed delete starts a five-second timer. If edits
+keep coming, the list can refresh while a save is pending. The draft stays visible and the save
+continues. This can cost extra reads, so omit `maxReloadDelay` if edits come in short bursts.
 
 Two calls on the same user in flight at once reload the resource, since their responses may land out
 of order. To write every response, queue the mutations per user:

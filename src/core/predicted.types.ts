@@ -39,6 +39,11 @@ type RemovableKey<TKey> = TKey extends readonly (infer TElement)[] ? readonly TE
 interface PredictedOptionsBase<TValue, TKey> {
   /** Applied in this order: list the inserts first, so an update or a remove reaches an entity still being created. */
   mutations: readonly PredictedMutation<TValue, RemovableKey<TKey>, PredictedOutput<TValue>>[];
+  /**
+   * Milliseconds a requested reload may wait for pending writes. Omit to wait for all writes,
+   * or use 0 to reload as soon as the current load ends. Later writes do not restart the delay.
+   */
+  maxReloadDelay?: number;
   /** Needed outside an injection context. Destroying it stops the view from listening to the mutations. */
   injector?: Injector;
 }

@@ -62,6 +62,24 @@ test('Optimistic update: a refused name comes back', async ({ page }) => {
   await expect(name).toHaveValue('Ada Lovelace');
 });
 
+test('a failed delete reloads the list before the last queued rename finishes', async ({ page }) => {
+  await open(page, '/optimistic');
+  const name = page.getByRole('textbox', { name: 'Name' }).first();
+  await expect(name).toHaveValue('Ada Lovelace');
+  await page.getByRole('button', { name: 'Delete' }).last().click();
+  for (const edit of ['Ada L.', 'Ada Byron']) {
+    await name.fill(edit);
+    await name.blur();
+  }
+
+  await expect(page.getByText('fetchUsers() done')).toHaveCount(2);
+  await expect(name).toHaveValue('Ada Byron');
+  await expect(page.getByText('renameUser("Ada Byron") done')).toBeVisible();
+  // The log shows newest first. Even on a slow runner, compare event order, not elapsed time.
+  const log = await page.locator('app-activity-log ol').innerText();
+  expect(log.indexOf('renameUser("Ada Byron") done')).toBeLessThan(log.indexOf('fetchUsers() received'));
+});
+
 test('Autosave: the versions typed during a save are skipped', async ({ page }) => {
   await open(page, '/autosave');
   await page.getByRole('textbox', { name: 'Doc A' }).pressSequentially('hello', { delay: 30 });

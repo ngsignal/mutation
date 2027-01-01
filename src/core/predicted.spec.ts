@@ -277,6 +277,182 @@ describe('reloading the source', () => {
   });
 });
 
+describe('predictedResource() with maxReloadDelay', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  async function advance(ms: number): Promise<void> {
+    await vi.advanceTimersByTimeAsync(ms);
+    TestBed.tick();
+  }
+
+  function setup(maxReloadDelay = 100) {
+    const { source, snapshot, reload } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const users = TestBed.runInInjectionContext(() =>
+      predictedResource(source, { key: 'id', maxReloadDelay, mutations: [update(rename.ref, { reload: true })] }),
+    );
+    return { users, snapshot, reload, rename };
+  }
+
+  it.each([-1, 0.5, NaN, Infinity, 2 ** 31])('rejects invalid delay %s', (delay) => {
+    expect(() => setup(delay)).toThrow(RangeError);
+  });
+
+  it('starts the deadline at the first required reload and keeps replaying pending edits', async () => {
+    const { users, snapshot, reload, rename } = setup();
+    const draft = { id: 'b', name: 'Robert' };
+    void rename.ref.mutate(draft);
+    await advance(200);
+    expect(reload).not.toHaveBeenCalled();
+
+    void rename.ref.mutate(ada);
+    void rename.succeedLatest();
+    await advance(60);
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void rename.succeedLatest();
+    await advance(39);
+    expect(reload).not.toHaveBeenCalled();
+    await advance(1);
+    expect(reload).toHaveBeenCalledOnce();
+
+    const server = { id: 'a', name: 'Ada Lovelace' };
+    snapshot.set(resolved([server, bob]));
+    await advance(200);
+    expect(users.value()).toEqual([server, draft]);
+    expect(reload).toHaveBeenCalledOnce();
+    void rename.succeed();
+    await advance(0);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps a later success above an older pending edit of the same row', async () => {
+    const { users, snapshot, reload, rename } = setup();
+    const latest = { id: 'a', name: 'latest' };
+    void rename.ref.mutate({ id: 'a', name: 'older' });
+    void rename.ref.mutate(latest);
+    void rename.succeedLatest();
+    await advance(100);
+    expect(reload).toHaveBeenCalledOnce();
+    snapshot.set(resolved([latest, bob]));
+    await advance(300);
+    expect(users.value()).toEqual([latest, bob]);
+    expect(reload).toHaveBeenCalledOnce();
+
+    void rename.succeed();
+    await advance(0);
+    expect(reload).toHaveBeenCalledTimes(2);
+    snapshot.set(resolved([ada, bob]));
+    expect(users.value()).toEqual([ada, bob]);
+  });
+
+  it('waits for the active load and gives writes landing during it their own reload', async () => {
+    const { users, snapshot, reload, rename } = setup();
+    const draft = { id: 'b', name: 'pending' };
+    const recent = { id: 'a', name: 'recent' };
+    void rename.ref.mutate(draft);
+    void rename.ref.mutate(ada);
+    void rename.succeedLatest();
+    await advance(100);
+    void rename.ref.mutate(recent);
+    void rename.succeedLatest();
+    await advance(150);
+    expect(reload).toHaveBeenCalledOnce();
+    snapshot.set(resolved([ada, bob]));
+    await advance(0);
+    expect(reload).toHaveBeenCalledTimes(2);
+    expect(users.value()).toEqual([recent, draft]);
+    snapshot.set(resolved([ada, bob]));
+    await advance(200);
+    expect(users.value()).toEqual([ada, draft]);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears an early deadline when the burst ends and gives the next burst its full delay', async () => {
+    const { snapshot, reload, rename } = setup();
+    void rename.ref.mutate(ada);
+    void rename.succeed();
+    await advance(0);
+    expect(reload).toHaveBeenCalledOnce();
+    snapshot.set(resolved([ada, bob]));
+    await advance(50);
+    void rename.ref.mutate(bob);
+    void rename.ref.mutate(ada);
+    void rename.succeedLatest();
+    await advance(99);
+    expect(reload).toHaveBeenCalledOnce();
+    await advance(1);
+    expect(reload).toHaveBeenCalledTimes(2);
+  });
+
+  it('can reload immediately after a failed write while another key stays pending', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    TestBed.runInInjectionContext(() =>
+      predictedResource(source, { key: 'id', maxReloadDelay: 0, mutations: [update(rename.ref)] }),
+    );
+    void rename.ref.mutate(ada);
+    void rename.ref.mutate(bob);
+    void rename.fail();
+    await advance(0);
+    expect(reload).toHaveBeenCalledOnce();
+  });
+
+  it('reconciles once the earlier edit in another mutation is reset before being sent', async () => {
+    const { source, snapshot, reload } = fakeSource(resolved([ada]));
+    const queue = mutationQueue();
+    const blocker = controlledMutation<User>({ concurrency: queue });
+    const earlier = controlledMutation<User>({ concurrency: queue });
+    const later = controlledMutation<User>();
+    const users = TestBed.runInInjectionContext(() =>
+      predictedResource(source, {
+        key: 'id',
+        mutations: [update(earlier.ref), update(later.ref, { reload: true })],
+        maxReloadDelay: 100,
+      }),
+    );
+
+    void blocker.ref.mutate(bob);
+    void earlier.ref.mutate(ada);
+    const latest = { id: 'a', name: 'latest' };
+    void later.ref.mutate(latest);
+    void later.succeed();
+    await advance(100);
+    expect(reload).toHaveBeenCalledOnce();
+    snapshot.set(resolved([latest]));
+    await advance(100);
+    expect(users.value()).toEqual([latest]);
+    earlier.ref.reset();
+    await advance(0);
+    expect(reload).toHaveBeenCalledTimes(2);
+    snapshot.set(resolved([ada]));
+    expect(users.value()).toEqual([ada]);
+    void blocker.succeed();
+    await advance(0);
+  });
+
+  it('cancels the timer on injector destruction', async () => {
+    const { source, reload } = fakeSource(resolved([ada, bob]));
+    const rename = controlledMutation<User>();
+    const injector = createEnvironmentInjector([], TestBed.inject(EnvironmentInjector));
+    predictedResource(source, { key: 'id', mutations: [update(rename.ref, { reload: true })], injector, maxReloadDelay: 100 });
+    void rename.ref.mutate(ada);
+    void rename.ref.mutate(bob);
+    void rename.succeed();
+    await advance(20);
+    const count = vi.getTimerCount();
+    injector.destroy();
+    expect(vi.getTimerCount()).toBeLessThan(count);
+    await advance(100);
+    expect(reload).not.toHaveBeenCalled();
+  });
+});
+
 describe('predictedResource()', () => {
   it('applies the mutations in the order given, so an update reaches an entity still being created', () => {
     const { source } = fakeSource(resolved([ada]));
@@ -864,7 +1040,7 @@ describe('properties', () => {
     throw new Error('the scheduler never emptied');
   }
 
-  it('shows the latest rename while calls run, whatever order their responses land in', async () => {
+  it.each([undefined, 0])('shows the latest rename in any response order with maxReloadDelay %s', async (maxReloadDelay) => {
     await fc.assert(
       fc.asyncProperty(
         fc.scheduler(),
@@ -884,7 +1060,7 @@ describe('properties', () => {
           );
           const source = serverResource(scheduler, server);
           const users = TestBed.runInInjectionContext(() =>
-            predictedResource(source, { key: (user) => user.id, mutations: [update(rename)] }),
+            predictedResource(source, { key: (user) => user.id, mutations: [update(rename)], maxReloadDelay }),
           );
           await settleAll(scheduler);
 

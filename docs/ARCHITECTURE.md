@@ -42,6 +42,10 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   no row yet: they contend for the end of the list. A call pending when the view was created counts
   as in flight since ever. A write also joins an older prediction on its key that still awaits a
   reload, which would mask its response.
+- **Continuous writes.** Waiting for every call can postpone a reload indefinitely. With
+  `maxReloadDelay`, the first call that needs a reload sets a deadline shared by the whole view.
+  When the list refreshes mid-burst, replaying an older pending rename could hide a newer
+  successful one. The view keeps both in their original order until it can reconcile that key.
 - **Params.** Creations have no key to tell one list from the next, so the view leaves out the ones
   it knew when the source turned `'loading'`, which a reload (`'reloading'`) never does.
 - **No flash.** A call leaves `pendingInputs()` before its callbacks, so `createMutation()` tells the
@@ -104,7 +108,7 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   `onSettled`.
   Invalidating on every settled call refetches once per call: skipping it while other mutations
   run is [a userland check](https://tkdodo.eu/blog/concurrent-optimistic-updates-in-react-query).
-  `predictedResource()` declares this once, for the resource: no rollback, one reload per burst.
+  `predictedResource()` handles this for the resource, with one reload per burst by default.
 
 Reach for TanStack if you want retries, offline support, or cross-component cache invalidation.
 Reach for this if you want the smallest primitive that behaves like `resource()`'s write-side

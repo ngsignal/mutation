@@ -22,7 +22,8 @@
   <p class="error-text" role="alert">{{ error.message }}</p>
 }
 <p class="hint">
-  Rename Ada twice quickly, or clear a name (rejected). Delete Grace Hopper (always fails), then
-  quickly Ada. Each call takes 2 s (an artificial delay).
+  Delete Grace Hopper (always refused), then quickly rename Ada twice. The list reloads while
+  the second rename is pending. Clearing a name also fails. Artificial delays are 2 s per write
+  and 0.8 s per load.
 </p>
 <app-activity-log heading="Server" [entries]="server.requests()" />

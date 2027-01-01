@@ -265,6 +265,7 @@ Declare the mutations first and annotate the input of their function: the types 
 | ----------- | --------------------------------------------------------------------- |
 | `key`       | a field holding a string or a number, e.g. `'id'`; a tuple of fields, e.g. `['userId', 'teamId']`; or a function `(entity: Partial<TEntity>) => TKey` returning such a key, compared by value |
 | `mutations` | `insert()`, `update()`, `remove()` for a list; `update()` for an object, applied in this order |
+| `maxReloadDelay?` | `number` in milliseconds, [how long a requested reload waits for writes](#writing-or-reloading) |
 | `injector?` | `Injector`: creates the view outside an injection context             |
 
 | Mutation           | Each pending input                                              | Once a call succeeds, the source gets |
@@ -315,8 +316,19 @@ never shows in between. The source reloads instead:
 - for a creation made before the source's params changed, e.g. another team, which isn't shown in the
   new list. Params that change again before that load ends go unseen.
 
-A successful call that waits for a reload shows until it ends, except that last one. A burst of
-calls reloads once, when none is pending any more and the load in progress has ended.
+A successful call that waits for a reload shows until it ends, except that last one. By default a
+burst of calls reloads once, when all calls have settled and any load in progress has ended.
+
+Set `maxReloadDelay` to let a requested reload start while writes are still pending. The delay
+starts when a call first requires a reload. Further requests share the same deadline. If the writes
+finish sooner, the source reloads right away. A load in progress always finishes first.
+
+The delay must be an integer from `0` to `2147483647` milliseconds, otherwise the view throws a
+`RangeError`. Use `0` to skip waiting for writes. A pending write alone never triggers a reload.
+
+The view reapplies pending edits over the result. If an earlier edit on the same key is still
+pending, the view also keeps the later success visible so the older value doesn't reappear.
+Writes that require a reload during a load request another one.
 
 A source in error or without a value shows as is. An idle source has nothing to reload: its
 successful calls are dropped.

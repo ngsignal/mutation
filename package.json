@@ -1,7 +1,7 @@
 {
   "name": "@ngsignal/mutation",
-  "version": "0.15.0",
-  "description": "An Angular low-level Signal-based primitive for mutations (POST · PUT · PATCH · DELETE), the write side of resource() and httpResource()",
+  "version": "0.15.1",
+  "description": "The write side of Angular's resource() and httpResource(): POST, PUT, PATCH and DELETE with their state as signals",
   "keywords": [
     "angular",
     "angular-signals",

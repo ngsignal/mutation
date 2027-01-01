@@ -167,7 +167,8 @@ function injectBeforeUnloadToggle(): ((isPending: boolean) => void) | undefined 
 
 /** Nothing unless `provideMutationScope()` made the scope. */
 export function membershipOf(scope: MutationScope | null): ScopeMembership | undefined {
-  return scope instanceof PendingCallsScope ? scope : undefined;
+  // Not `instanceof`: it would put the class in the bundle of every mutation, even without a scope.
+  return scope && 'joinCalls' in scope ? (scope as MutationScope & ScopeMembership) : undefined;
 }
 
 /** Keeps a mutation in its scope's errors while in error, listening to destroy only then. */

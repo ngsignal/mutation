@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Feature: Wait for writes already in a shared queue with `await queue.drain()`.
 - Feature: Combine pending partial writes per key with `{ mode: 'coalesce', merge }`.
 - Feature: Share a `mutationQueue()` with `queue-latest` to order autosaves and deletes.
 - Feature: Use `{ queue, keys }` to order writes that touch several entities together.

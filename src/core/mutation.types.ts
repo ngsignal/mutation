@@ -7,10 +7,15 @@ declare const mutationQueueBrand: unique symbol;
 
 /**
  * A write queue for several mutations, created by `mutationQueue()`: pass it as their
- * `concurrency`. Opaque: it has no members of its own.
+ * `concurrency`. Use `drain()` to wait for the writes already submitted.
  */
 export interface MutationQueue {
   readonly [mutationQueueBrand]: true;
+  /**
+   * Resolves when the calls currently in this queue have left it, even on failure or cancellation.
+   * Later submissions are independent. Never await this from a write running on the same queue.
+   */
+  drain(): Promise<void>;
 }
 
 /** `concurrency` option that queues the calls per key: calls with different keys run at once. */

@@ -183,6 +183,20 @@ A call made after a reset waits for the aborted call in flight to settle. Pass t
 the request (the RxJS and HTTP variants do) so the queue frees up at once. The aborted write may still
 reach the server after the next one: see [late writes](./RECIPES.md#late-writes).
 
+### Waiting for submitted writes
+
+`queue.drain(): Promise<void>` waits for every call already in that `mutationQueue()`, across all
+keys, including queued and debounced writes. The promise resolves immediately for an empty queue.
+Later calls can start as usual and never extend the wait, including calls made by callbacks.
+
+The promise resolves after the captured turns leave, even on failure. Synchronous callbacks have
+run by then. A replacement or queued cancellation releases its turn immediately. An aborted
+in-flight request holds its turn until the underlying task settles. A hung task can therefore
+keep a drain waiting. Never await a drain from a write on the same queue.
+
+Check individual mutation promises for success. For a route guard that also waits for chained
+writes, use [the mutation scope](#mutation-scope).
+
 ### Combining partial updates
 
 `coalesce` calls `merge(waiting, next)` in submission order on a private queue per mutation.

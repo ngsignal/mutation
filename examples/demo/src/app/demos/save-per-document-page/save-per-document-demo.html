@@ -9,6 +9,13 @@
   0.3 s (artificial delays). Swap waits for both documents and takes 0.3 s.
 </p>
 
+<button type="button" (click)="saveTwice()">Save A twice with drain</button>
+<p class="hint">
+  The demo calls <code>drain()</code> between two saves. The first finishes while the second
+  is still pending. Both take 1.5 s each.
+</p>
+<p role="status">A when drain resolved: {{ atDrain() ?? '—' }}</p>
+
 <section class="state">
   <dl>
     <dt>save.pendingInputs()</dt>

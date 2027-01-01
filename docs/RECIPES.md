@@ -251,6 +251,17 @@ Editing the name then the city within 300 ms sends one PATCH. Ignore `Replaced` 
 first call, since the combined request still carries its fields. This shallow merge fits
 independent fields. Keep ordered commands and writes that each need a response in a FIFO queue.
 
+### Waiting for the current batch
+
+```ts
+const done = this.writes.drain();
+await done;
+this.log.add('Earlier writes have left the queue');
+```
+
+This works even if edits keep arriving. A later write can run before the promise resolves.
+For an operation that needs exclusive access, put it on the same queue without a key instead.
+
 ### Late writes
 
 After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be

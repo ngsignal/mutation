@@ -705,3 +705,90 @@ describe('queue-latest on a shared queue', () => {
     expect(sent).toEqual(['one', 'two', 'three']);
   });
 });
+
+describe('mutationQueue().drain()', () => {
+  it('takes separate snapshots without holding back later writes or waiting for them', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const edit = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { queue, key: (name) => name[0] },
+    });
+    const empty = queue.drain();
+    const one = edit.mutate('A1');
+    const two = edit.mutate('A2');
+    const first = vi.fn();
+    const second = vi.fn();
+    const earlier = queue.drain().then(first);
+    const later = edit.mutate('B');
+    const all = queue.drain().then(second);
+    await empty;
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B']);
+    writes.resolve('A1');
+    await nextTask();
+    expect(first).not.toHaveBeenCalled();
+    writes.reject('A2');
+    await earlier;
+    expect(first).toHaveBeenCalledOnce();
+    expect(second).not.toHaveBeenCalled();
+    writes.resolve('B');
+    await all;
+    expect(second).toHaveBeenCalledOnce();
+    await Promise.allSettled([one, two, later]);
+  });
+
+  it('waits for the write even after an in-flight reset and skips cancelled turns', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    void save.mutate('active');
+    void save.mutate('waiting');
+    await nextTask();
+    const drained = vi.fn();
+    const done = queue.drain().then(drained);
+    save.reset();
+    await nextTask();
+    expect(drained).not.toHaveBeenCalled();
+    writes.resolve('active');
+    await done;
+    expect(writes.started).toEqual(['active']);
+    expect(drained).toHaveBeenCalledOnce();
+  });
+
+  it('includes synchronous callbacks but excludes a write they submit', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const follow = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    const events: string[] = [];
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: queue,
+      onSettled: () => { events.push('settled'); void follow.mutate('next'); },
+    });
+    void save.mutate('initial');
+    const done = queue.drain().then(() => events.push('drained'));
+    await nextTask();
+    writes.resolve('initial');
+    await done;
+    expect(events).toEqual(['settled', 'drained']);
+    expect(follow.isPending()).toBe(true);
+    await nextTask();
+    writes.resolve('next');
+    await queue.drain();
+  });
+
+  it('releases a replaced debounced turn without following the new one', async () => {
+    const queue = mutationQueue();
+    const save = createMutation<string, string>({
+      mutationFn: async (name) => name,
+      concurrency: { mode: 'queue-latest', queue, debounce: 10000 },
+    });
+    void save.mutate('old');
+    const done = queue.drain();
+    void save.mutate('new');
+    await done;
+    expect(save.pendingInputs()).toEqual(['new']);
+    save.reset();
+  });
+});

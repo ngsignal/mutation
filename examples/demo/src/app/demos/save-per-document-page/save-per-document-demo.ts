@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { ChangeDetectionStrategy, Component, signal } from '@angular/core';
 import { mutation, mutationQueue } from '@ngsignal/mutation';
 import { ActivityLog } from '../../shared/activity-log';
 import { Draft, createFakeDocumentServer } from '../../shared/fake-api';
@@ -34,6 +34,19 @@ export class SavePerDocumentDemo {
     (_input, abortSignal) => this.server.removeAll(abortSignal),
     { concurrency: this.documentWrites },
   );
+  // #endregion
+
+  protected readonly atDrain = signal<string | undefined>(undefined);
+
+  // #region code
+  protected async saveTwice(): Promise<void> {
+    this.atDrain.set(undefined);
+    this.edit('A');
+    const first = this.documentWrites.drain();
+    this.edit('A');
+    await first;
+    this.atDrain.set(this.server.documents().A);
+  }
   // #endregion
 
   protected edit(docId: Draft['docId']): void {

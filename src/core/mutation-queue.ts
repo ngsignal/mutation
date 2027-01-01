@@ -29,6 +29,7 @@ export interface QueueSettings {
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
 export interface WriteQueue {
+  drain(): Promise<void>;
   /** In call order. */
   readonly turns: ReadonlySet<Turn>;
   waiting(key: unknown): QueuedCall | undefined;
@@ -104,6 +105,7 @@ interface QueuedTurn extends Turn {
   phase: Turn['phase'];
   readonly call: QueuedCall;
   readonly replaceableBy?: symbol;
+  onLeave?: Array<() => void>;
   send(): void;
 }
 
@@ -153,6 +155,7 @@ export function createWriteQueue(): WriteQueue {
 
   function leave(turn: QueuedTurn): void {
     turns.delete(turn);
+    turn.onLeave?.forEach((notify) => notify());
     scheduleSend();
   }
 
@@ -181,6 +184,17 @@ export function createWriteQueue(): WriteQueue {
   return {
     turns,
     waiting: (key) => lanes.get(key)?.waiting,
+    drain() {
+      if (!turns.size) return Promise.resolve();
+      // Subscribe only to current turns. Keep a counter so one slow write never retains its peers.
+      return new Promise<void>((resolve) => {
+        let remaining = turns.size;
+        const left = () => {
+          if (--remaining === 0) resolve();
+        };
+        for (const turn of turns) (turn.onLeave ??= []).push(left);
+      });
+    },
     run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, sharedOwner, coalesce }: QueueSettings = IN_ORDER): Promise<T> {
       const { abortSignal, finished } = call;
       // `key()` may have reset the mutation.

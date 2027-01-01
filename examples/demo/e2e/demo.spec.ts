@@ -125,7 +125,7 @@ test('Leaving a page: the guard asks while a save is pending', async ({ page }) 
 
 test('a swap waits for the save on either document', async ({ page }) => {
   await open(page, '/save-per-document');
-  await page.getByRole('button', { name: 'Save A' }).click();
+  await page.getByRole('button', { name: 'Save A', exact: true }).click();
   await page.getByRole('button', { name: 'Swap A and B' }).click();
   await expect(page.getByText('A: draft · B: edit 1')).toBeVisible();
 });
@@ -135,4 +135,11 @@ test('two profile edits produce a single PATCH carrying both fields', async ({ p
   await page.getByRole('button', { name: 'Edit name and city' }).click();
   await expect(page.getByText('PATCH /profile {"name":"Ada","city":"London"} done')).toBeVisible();
   await expect(page.getByText(/PATCH .* received/)).toHaveCount(1);
+});
+
+test('drain captures the first save while another save follows', async ({ page }) => {
+  await open(page, '/save-per-document');
+  await page.getByRole('button', { name: 'Save A twice with drain' }).click();
+  await expect(page.getByText('A when drain resolved: edit 1')).toBeVisible();
+  await expect(page.getByText('A: edit 2 · B: draft')).toBeVisible();
 });

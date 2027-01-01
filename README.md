@@ -122,12 +122,12 @@ Choose what overlapping calls do with the `concurrency` option:
 
 Then adjust it with an object:
 
-| Setting    | What it adds                                                                     |
-| ---------- | -------------------------------------------------------------------------------- |
-| `key`      | One queue per entity: the writes of other documents or rows don't wait           |
-| `queue`    | A `mutationQueue()` shared by several mutations, whose writes then stay in order |
-| `debounce` | The autosave waits for a pause in typing                                         |
-| `maxWait`  | The most a `debounce` can hold it back                                           |
+| Setting    | With                                    | What it adds                                                                         |
+| ---------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `key`      | `'queue-latest'`, `'drop'` or a `queue` | Each entity on its own: a call only waits for, replaces or is dropped by one of its key |
+| `queue`    | `'queue-latest'`, or no mode            | A `mutationQueue()` shared by several mutations, whose writes then stay in order     |
+| `debounce` | `'queue-latest'`                        | The autosave waits for a pause in typing                                             |
+| `maxWait`  | `'queue-latest'` and a `debounce`       | The most the `debounce` can hold it back                                             |
 
 For example, an autosave per document, and a delete that never overtakes it:
 

@@ -211,9 +211,9 @@ readonly remove = mutation((id: string, signal) => this.api.remove(id, signal), 
 });
 ```
 
-A second click on the same row rejects with `Dropped`. Other rows stay usable. The key runs once
-before admission. If it throws, the promise rejects and the mutation stays untouched. Keep it pure.
-The signals still reflect the latest admitted call across all rows.
+Until the delete of a row settles, a second click on it rejects with `'Dropped'` and sends nothing. The
+other rows can be deleted meanwhile. To show which rows are being deleted, read `pendingInputs()`: `status()` and `error()` follow
+the latest call, whatever its row.
 
 ### Ordering writes that touch several entities
 
@@ -223,12 +223,10 @@ readonly move = mutation((move: Move, signal) => this.api.move(move, signal), {
 });
 ```
 
-A move from A to B waits for earlier writes on either list. A later move from B to C waits its
-turn and reserves C too. D to E can run at once. The queue checks all keys together, so opposite
-moves cannot hold one key each while waiting for the other. The server still owns the transaction.
-
-Return a nonempty array of strings or numbers. The queue copies it once, ignores duplicates and
-rejects an empty array with `RangeError`. A waiting call releases all reservations on reset.
+A move from A to B waits for the earlier writes on both lists, and the later ones on A or B wait for it.
+Moves between other lists leave at once. Two opposite moves never block each other: a call only waits for
+those made before it. The queue only orders the requests: the server still has to apply the move in one
+transaction.
 
 ### Late writes
 

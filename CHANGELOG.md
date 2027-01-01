@@ -2,8 +2,11 @@
 
 ## Unreleased
 
-- Feature: Use `{ queue, keys }` to order writes that touch several entities together.
-- Feature: Use `{ mode: 'drop', key }` to reject a double submit per entity.
+- Feature: `concurrency: { queue, keys: (move) => [move.from, move.to] }` orders a write that touches
+  several entities with the other writes of each one. See
+  [the recipe](./docs/RECIPES.md#ordering-writes-that-touch-several-entities).
+- Feature: `concurrency: { mode: 'drop', key: (user) => user.id }` rejects a double submit per entity,
+  e.g. for each row of a list. See [the recipe](./docs/RECIPES.md#rejecting-duplicate-clicks-per-row).
 - Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
 
 ## 0.15.1

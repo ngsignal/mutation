@@ -118,7 +118,7 @@ Choose what overlapping calls do with the `concurrency` option:
 | Send independent writes at once     | `'parallel'` (default)                   |
 | Keep writes in order                | `'queue'`                                |
 | Ignore a double submit              | `'drop'`                                 |
-| Ignore it per row of a list         | `{ mode: 'drop', key: (id) => id }`      |
+| Ignore it per row of a list         | `{ mode: 'drop', key: (user) => user.id }` |
 | Autosave the latest version         | `'queue-latest'`                         |
 | Autosave once typing pauses         | `{ mode: 'queue-latest', debounce: 500 }` |
 | Order the writes of several mutations | a shared `mutationQueue()`             |

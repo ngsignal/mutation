@@ -6,9 +6,16 @@ interface GateCall<TInput> extends QueuedCall {
   readonly input: TInput;
 }
 
+/** A call let in, with the key its gate gets back in `run()`. */
+export interface Admission<TInput> {
+  readonly input: TInput;
+  readonly key?: unknown;
+}
+
 /** A concurrency mode: it frees what it holds by itself, when the call settles or aborts. */
 export interface ConcurrencyGate<TInput> {
-  admit(input: TInput): false | { input: TInput; key?: unknown };
+  /** False drops the call. Throws what the caller's `key` throws: the call then starts, and fails with it. */
+  admit(input: TInput): Admission<TInput> | false;
   run<T>(task: () => Promise<T>, call: GateCall<TInput>, key?: unknown): Promise<T>;
 }
 
@@ -31,12 +38,7 @@ export function createConcurrencyGate<TInput>(
         return createQueueLatestGate(concurrency.debounce, concurrency.key);
       }
       if ('keys' in concurrency && concurrency.keys) {
-        const { queue, keys } = concurrency;
-        return createQueueGate(writeQueueOf(queue), (input) => {
-          const selected = [...keys(input)];
-          if (!selected.length) throw new RangeError('A queued write needs at least one key');
-          return selected;
-        });
+        return createQueueGate(writeQueueOf(concurrency.queue), copyKeys(concurrency.keys));
       }
       return 'key' in concurrency
         ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
@@ -46,6 +48,18 @@ export function createConcurrencyGate<TInput>(
 
 function noKey(): undefined {
   return undefined;
+}
+
+/** Copies the keys, which the caller may change while the call waits. */
+function copyKeys<TInput>(keysOf: (input: TInput) => readonly unknown[]): (input: TInput) => readonly unknown[] {
+  return (input) => {
+    const keys = [...keysOf(input)];
+    // No key at all would order the call with nothing, silently.
+    if (keys.length === 0) {
+      throw new RangeError('`keys` must return at least one key');
+    }
+    return keys;
+  };
 }
 
 function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unknown): ConcurrencyGate<TInput> {

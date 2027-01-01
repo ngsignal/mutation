@@ -124,6 +124,23 @@ describe('calls in flight at the same time', () => {
     expect(reload).toHaveBeenCalledOnce();
   });
 
+  it('reloads for a slow response when a newer write settled before the view was created', async () => {
+    const newer = { id: 'a', name: 'Ada Lovelace' };
+    const rename = controlledMutation<User>();
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    void rename.ref.mutate(newer);
+    await rename.succeedLatest();
+    const { source, snapshot, reload, update: write } = fakeSource(resolved([newer]));
+    const users = view(source, [update(rename.ref)]);
+
+    await settled(rename.succeed());
+
+    expect(write).not.toHaveBeenCalled();
+    expect(reload).toHaveBeenCalledOnce();
+    snapshot.set(resolved([newer]));
+    expect(users.value()).toEqual([newer]);
+  });
+
   it('writes nothing for overlapping upserts already pending when the view was created', async () => {
     const { source, reload, update: write } = fakeSource(resolved([ada]));
     const save = controlledMutation<User>();

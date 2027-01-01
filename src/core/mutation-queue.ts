@@ -18,9 +18,11 @@ export interface Turn {
 
 interface QueueSettings {
   /** How long a call waits after `mutate()`, even with nothing ahead. */
-  readonly debounce: number;
+  readonly debounce?: number | undefined;
+  /** The most the `debounce` can hold a call back, counted from the first of those it replaced. */
+  readonly maxWait?: number | undefined;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
-  readonly keepsLatest: boolean;
+  readonly keepsLatest?: boolean;
 }
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
@@ -89,6 +91,8 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
   readonly isReplaceable: boolean;
+  /** When the `debounce` ends at the latest, on `performance.now()`. A call that replaces this one keeps it. */
+  readonly deadline: number;
   readonly call: QueuedCall;
   send(): void;
 }
@@ -97,8 +101,6 @@ interface QueuedTurn extends Turn {
 function sameKey(a: unknown, b: unknown): boolean {
   return a === b || (Number.isNaN(a) && Number.isNaN(b));
 }
-
-const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
 
 export function createWriteQueue(): WriteQueue {
   const turns = new Set<QueuedTurn>();
@@ -130,59 +132,63 @@ export function createWriteQueue(): WriteQueue {
     return Array.from(turns).some((turn) => sameKey(turn.key, key) && turn.phase !== 'settled');
   }
 
-  function replaceWaiting(key: unknown): void {
-    for (const turn of turns) {
-      if (sameKey(turn.key, key) && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting')) {
-        turn.call.abort(neverSentError('Replaced'));
+  /** The call of `key` a newer one replaces, if any: there is at most one. */
+  function findReplaceable(key: unknown): QueuedTurn | undefined {
+    return Array.from(turns).find(
+      (turn) => sameKey(turn.key, key) && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting'),
+    );
+  }
+
+  /** Runs `task` when its turn comes, once `delay` ms have passed. */
+  function takeTurn<T>(task: () => Promise<T>, delay: number, place: Omit<QueuedTurn, 'phase' | 'send'>): Promise<T> {
+    const { abortSignal, finished } = place.call;
+    return new Promise<T>((resolve, reject) => {
+      const turn: QueuedTurn = {
+        ...place,
+        phase: delay > 0 ? 'delayed' : 'waiting',
+        send() {
+          turn.phase = 'sent';
+          abortSignal.removeEventListener('abort', cancel);
+          const response = callAsPromise(task);
+          const onSettled = () => {
+            turn.phase = 'settled';
+            // An aborted call finishes at once, but its write may still be on its way: wait for both.
+            void finished.then(() => leave(turn));
+          };
+          response.then(onSettled, onSettled);
+          resolve(response);
+        },
+      };
+      const elapsed = () => {
+        turn.phase = 'waiting';
+        scheduleSend();
+      };
+      const timer = delay > 0 ? setTimeout(elapsed, delay) : undefined;
+      function cancel(): void {
+        clearTimeout(timer);
+        leave(turn);
+        reject(abortSignal.reason);
       }
-    }
+      abortSignal.addEventListener('abort', cancel, { once: true });
+      turns.add(turn);
+      scheduleSend();
+    });
   }
 
   return {
     turns,
-    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest }: QueueSettings = IN_ORDER): Promise<T> {
-      const { abortSignal, finished } = call;
+    run(key, task, call, { debounce = 0, maxWait = Infinity, keepsLatest = false } = {}) {
       // `key()` may have reset the mutation.
-      if (abortSignal.aborted) {
-        return Promise.reject(abortSignal.reason);
+      if (call.abortSignal.aborted) {
+        return Promise.reject(call.abortSignal.reason);
       }
       const isReplaceable = keepsLatest && (debounce > 0 || isKeyBusy(key));
-      if (isReplaceable) {
-        replaceWaiting(key);
-      }
-      return new Promise<T>((resolve, reject) => {
-        const turn: QueuedTurn = {
-          key,
-          call,
-          isReplaceable,
-          phase: debounce > 0 ? 'delayed' : 'waiting',
-          send() {
-            turn.phase = 'sent';
-            abortSignal.removeEventListener('abort', cancel);
-            const response = callAsPromise(task);
-            const onSettled = () => {
-              turn.phase = 'settled';
-              // An aborted call finishes at once, but its write may still be on its way: wait for both.
-              void finished.then(() => leave(turn));
-            };
-            response.then(onSettled, onSettled);
-            resolve(response);
-          },
-        };
-        const elapsed = () => {
-          turn.phase = 'waiting';
-          scheduleSend();
-        };
-        const timer = debounce > 0 ? setTimeout(elapsed, debounce) : undefined;
-        function cancel(): void {
-          clearTimeout(timer);
-          leave(turn);
-          reject(abortSignal.reason);
-        }
-        abortSignal.addEventListener('abort', cancel, { once: true });
-        turns.add(turn);
-        scheduleSend();
-      });
+      const replaced = isReplaceable ? findReplaceable(key) : undefined;
+      replaced?.call.abort(neverSentError('Replaced'));
+
+      const now = performance.now();
+      const deadline = replaced?.deadline ?? now + maxWait;
+      return takeTurn(task, Math.min(debounce, deadline - now), { key, call, isReplaceable, deadline });
     },
   };
 }

@@ -78,7 +78,8 @@
     "test:rxjs6": "vitest run --config vitest.rxjs6.config.ts",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.spec.json",
-    "check:exports": "publint && attw --pack . --profile esm-only"
+    "check:exports": "publint && attw --pack . --profile esm-only && node scripts/public-api.mjs",
+    "api:accept": "npm run build && node scripts/public-api.mjs --accept"
   },
   "devDependencies": {
     "@angular/common": "^22.0.0",

@@ -311,6 +311,65 @@ describe('mutationQueue() with a key', () => {
     expect(writes.started).toEqual(['A:1', 'B:1', 'archive A:1']);
   });
 
+  it('sends newly unblocked calls in call order even when their predecessors finish in reverse order', async () => {
+    const writes = manualWrites();
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { queue: mutationQueue(), key: (input) => input[0] },
+    });
+
+    const calls = ['A1', 'B1', 'A2', 'B2'].map((input) => save.mutate(input));
+    await nextTask();
+    writes.resolve('B1');
+    writes.resolve('A1');
+    await nextTask();
+
+    expect(writes.started).toEqual(['A1', 'B1', 'A2', 'B2']);
+    writes.resolve('A2');
+    writes.resolve('B2');
+    await Promise.all(calls);
+  });
+
+  it('skips a reset in the middle of one key and stops at the next barrier when the first is cancelled', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const concurrency = { queue, key: (input: string) => input[0] };
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const archive = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
+    const clear = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    const sync = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+
+    const first = save.mutate('A1');
+    const skipped = archive.mutate('A2');
+    const cancelled = clear.mutate('clear');
+    const third = save.mutate('A3');
+    const other = save.mutate('B1');
+    const barrier = sync.mutate('sync');
+    const after = save.mutate('C1');
+    await nextTask();
+    expect(writes.started).toEqual(['A1']);
+
+    archive.reset();
+    clear.reset();
+    await expect(skipped).rejects.toMatchObject({ message: 'NotStarted' });
+    await expect(cancelled).rejects.toMatchObject({ message: 'NotStarted' });
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B1']);
+
+    writes.resolve('A1');
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B1', 'A3']);
+    writes.resolve('A3');
+    writes.resolve('B1');
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B1', 'A3', 'sync']);
+    writes.resolve('sync');
+    await nextTask();
+    writes.resolve('C1');
+    await Promise.all([first, third, other, barrier, after]);
+    expect(writes.started).toEqual(['A1', 'B1', 'A3', 'sync', 'C1']);
+  });
+
   it('never sends a call that the one leaving with it resets', async () => {
     const concurrency = { queue: mutationQueue(), key: (id: string) => id };
     const writes = manualWrites();

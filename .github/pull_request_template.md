@@ -49,7 +49,7 @@ What callers must change, as written in the CHANGELOG entry.
 
 - [ ] Self-reviewed the diff
 - [ ] `npm run lint`, `typecheck`, `test:coverage` (100%) and `build` pass locally
-- [ ] `npm run check:exports` passes, if an entry point, export or import path changed
+- [ ] `npm run check:exports` passes, if an entry point, export, import path or public type changed
 - [ ] `npm run test:rxjs6` passes, if `rxjs-interop` or `http` changed
 - [ ] No Angular API newer than v21.2, no new dependency, no decorator in `src/`
 - [ ] Test added or updated in the matching `*.spec.ts`

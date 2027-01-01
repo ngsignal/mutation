@@ -161,13 +161,13 @@ What happens to a second call while one is still in flight:
 | `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
 | `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
 | `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
+| `{ mode: 'queue-latest', queue }` | Like `'queue-latest'`, in order with the other writes of that `mutationQueue()`: never replaces a save made before one of them that it has to wait for | Autosave and delete |
+| `{ mode: 'coalesce', merge }` | Like `'queue-latest'`, but the new input is merged into the waiting one instead of replacing it: see [below](#combining-partial-writes). Takes a `debounce` and a `key` too | Partial updates (`PATCH`) |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
+| `{ mode: 'drop', key }` | Like `'drop'`, per key: only rejects a call with the same key as one in flight | Delete buttons in a list |
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
-| `{ mode: 'drop', key }` | Rejects a duplicate in flight for that key. Other keys run at once. | Delete buttons in a list |
-| `{ queue, keys }` | Waits for every earlier call with any key in common. A call without a key remains a barrier. | Move a card between lists |
-| `{ mode: 'queue-latest', queue, key? }` | Replaces a waiting save of this mutation only up to the next conflicting write. | Autosave and delete |
-| `{ mode: 'coalesce', merge, key?, debounce? }` | Combines unsent inputs per key. Only the newest call receives the result. | Partial updates (PATCH) |
+| `{ queue, keys }` | Like `{ queue, key }`, for a write that touches several entities: waits for the previous calls with any of its keys, and the next ones wait for it. An empty array fails the call with a `RangeError` | Moving a card between two lists |
 
 Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.
@@ -183,32 +183,28 @@ A call made after a reset waits for the aborted call in flight to settle. Pass t
 the request (the RxJS and HTTP variants do) so the queue frees up at once. The aborted write may still
 reach the server after the next one: see [late writes](./RECIPES.md#late-writes).
 
-### Waiting for submitted writes
+### Waiting for the writes of a queue
 
-`queue.drain(): Promise<void>` waits for every call already in that `mutationQueue()`, across all
-keys, including queued and debounced writes. The promise resolves immediately for an empty queue.
-Later calls can start as usual and never extend the wait, including calls made by callbacks.
+`drain()` of a `mutationQueue()` resolves once the calls already in the queue have left it, whatever their
+outcome, their synchronous callbacks included. Calls made later don't extend the wait, so it ends even if
+edits keep coming. For the outcome of a write, await its own `mutate()`.
 
-The promise resolves after the captured turns leave, even on failure. Synchronous callbacks have
-run by then. A replacement or queued cancellation releases its turn immediately. An aborted
-in-flight request holds its turn until the underlying task settles. A hung task can therefore
-keep a drain waiting. Never await a drain from a write on the same queue.
+- An aborted write still counts until its request settles: bound it with a timeout.
+- Never await it in a `mutationFn` of the same queue: each would wait for the other, forever.
+- To hold the navigation instead, use [the mutation scope](#mutation-scope).
 
-Check individual mutation promises for success. For a route guard that also waits for chained
-writes, use [the mutation scope](#mutation-scope).
+### Combining partial writes
 
-### Combining partial updates
+`{ mode: 'coalesce', merge }` calls `merge(waiting, next)` when a call is made while another one of the
+same key has not been sent yet, calls made in the same task included. The merged input becomes the input
+of the new call, for the signals, the views, the request and the callbacks.
 
-`coalesce` calls `merge(waiting, next)` in submission order on a private queue per mutation.
-Even without a debounce, calls made before the dispatch microtask can combine. A debounce restarts
-on each incoming edit. A request already in flight is never included. Other keys run independently.
+The replaced call rejects with `'Replaced'`, and only the last one gets the result. `wasNeverSent()` is
+true for it, since its own request never left, but its fields leave with the merged one: don't roll them
+back.
 
-Use pure synchronous functions. Keep the key stable and return a new input. A selector or merge
-that throws rejects the incoming call before admission and leaves the previous call untouched.
-The merged input reaches the signals, optimistic views, request and callbacks. Only the final
-call receives the result. Earlier promises reject with `Replaced` without callbacks.
-`wasNeverSent()` applies to the individual request. Its fields can still reach the server
-through the combined request. See [the recipe](./RECIPES.md#combining-patches).
+`merge` must return a new input with the same key. If it throws, the new call fails with that error and the
+waiting one is still sent, as it was.
 
 ## Cancellations
 
@@ -217,8 +213,8 @@ have reached the server:
 
 | Cancelled by                                      | Message                           | Write sent?                    |
 | ------------------------------------------------- | --------------------------------- | ------------------------------ |
-| `'drop'` or a busy key in keyed `'drop'`   | `'Dropped'`                       | No                             |
-| `'queue-latest'` or `'coalesce'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
+| `concurrency: 'drop'`, a call already in flight (with the same key, if any) | `'Dropped'`                       | No                             |
+| `concurrency: 'queue-latest'` or `'coalesce'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
 | `mutate()` after the injection context is destroyed | `'Destroyed'`                   | No                             |
 | `reset()`/destroy while queued or in its `debounce` | `'NotStarted'`, at once           | No                             |
 | `reset()`/destroy while in flight                 | `'Aborted'`, at once              | **Maybe**: the request had left |

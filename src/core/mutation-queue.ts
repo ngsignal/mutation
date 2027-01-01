@@ -12,6 +12,7 @@ export interface QueuedCall {
 
 /** A call's place in a queue. It leaves once settled, callbacks included, or aborted while waiting. */
 export interface Turn {
+  /** An array for a call with several keys, `undefined` for a call without a key. */
   readonly key: unknown;
   readonly phase: 'delayed' | 'waiting' | 'sent' | 'settled';
 }
@@ -21,10 +22,10 @@ interface QueueSettings {
   readonly debounce: number;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
   readonly keepsLatest: boolean;
-  /** A coalesced patch may absorb the first unsent call, even before the dispatch microtask. */
-  readonly coalesce?: boolean;
-  /** A shared autosave can only replace its own calls, even if another mutation uses the same key. */
-  readonly sharedOwner?: symbol;
+  /** With `keepsLatest`: even a call with nothing ahead is replaceable until it is sent. */
+  readonly replacesHead?: boolean;
+  /** Instead of `keepsLatest` on a shared queue: the mutation, which only replaces its own calls. */
+  readonly sharedOwner?: symbol | undefined;
 }
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
@@ -32,7 +33,8 @@ export interface WriteQueue {
   drain(): Promise<void>;
   /** In call order. */
   readonly turns: ReadonlySet<Turn>;
-  waiting(key: unknown): QueuedCall | undefined;
+  /** The call that the next one of `key` replaces, with `keepsLatest`. */
+  replaceable(key: unknown): QueuedCall | undefined;
   /**
    * Runs `task` once `sendableTurns()` lets it leave: the calls ahead have settled and run their
    * callbacks, so it can read what they stored, e.g. an id or an `ETag`.
@@ -71,32 +73,29 @@ export function writeQueueOf(queue: MutationQueue): WriteQueue {
   return queue as unknown as WriteQueue;
 }
 
+function keysOf({ key }: Turn): readonly unknown[] {
+  return Array.isArray(key) ? key : [key];
+}
+
 /**
- * The rule of a queue: a call waits for every earlier call sharing any of its keys. A call without a key (`undefined`)
- * is a barrier: it waits for every call ahead, and every call behind waits for it.
+ * The rule of a queue: a call waits for those ahead with one of its keys. A call without a key
+ * (`undefined`) is a barrier: it waits for every call ahead, and every call behind waits for it.
  */
 export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
   const sendable: T[] = [];
   const keysAhead = new Set<unknown>();
   for (const turn of turns) {
     const isBarrier = turn.key === undefined;
-    if (Array.isArray(turn.key)) {
-      // Check before reserving so duplicate keys never make a call wait for itself.
-      // Even a blocked call reserves all its keys against later calls. Every edge points backwards.
-      if (turn.phase === 'waiting' && !turn.key.some((key: unknown) => keysAhead.has(key))) {
-        sendable.push(turn);
-      }
-      for (const key of turn.key) keysAhead.add(key);
-      continue;
-    }
-    const isBlocked = isBarrier ? keysAhead.size > 0 : keysAhead.has(turn.key);
+    const keys = keysOf(turn);
+    const isBlocked = isBarrier ? keysAhead.size > 0 : keys.some((key) => keysAhead.has(key));
     if (turn.phase === 'waiting' && !isBlocked) {
       sendable.push(turn);
     }
     if (isBarrier) {
       break;
     }
-    keysAhead.add(turn.key);
+    // A blocked call too: the calls behind wait for it in turn.
+    keys.forEach((key) => keysAhead.add(key));
   }
   return sendable;
 }
@@ -104,37 +103,86 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
   readonly call: QueuedCall;
-  readonly replaceableBy?: symbol;
-  onLeave?: Array<() => void>;
+  /** The `sharedOwner` whose next call replaces this one, if nothing came in between. */
+  readonly replaceableBy: symbol | undefined;
+  /** Told when the turn leaves, for each `drain()` waiting for it. */
+  readonly leaveListeners: Array<() => void>;
   send(): void;
 }
 
+/** The calls of one key that have not settled, and the one a newer call would replace. */
 interface Lane {
-  active: number;
-  waiting?: QueuedCall;
+  unsettled: number;
+  replaceable: QueuedCall | undefined;
 }
 
-// Only the last conflicting turn can be superseded. Looking past a delete would move
-// an earlier save across it. Private queues keep their indexed fast path.
-function sharedSlot(turns: Iterable<QueuedTurn>, key: unknown, owner: symbol, debounce: number): symbol | undefined {
-  let previous: QueuedTurn | undefined;
-  for (const turn of turns) {
-    if (turn.phase === 'settled') continue;
-    const ahead = turn.key;
-    if (key === undefined || ahead === undefined || (Array.isArray(ahead) ? ahead : [ahead]).includes(key)) {
-      previous = turn;
-    }
+/** What a call holds in its lane. */
+interface LanePlace {
+  /** The write left: nothing can replace the call any more. */
+  markSent(): void;
+  /** The write settled, or the call was aborted before it left. */
+  leave(): void;
+}
+
+/**
+ * The calls of a latest-only queue, by key, so that replacing one never scans the others. A settled
+ * call no longer counts, even while its callbacks run: the first call they make is the next head.
+ */
+function createLanes() {
+  const lanes = new Map<unknown, Lane>();
+
+  function laneOf(key: unknown): Lane {
+    const lane = lanes.get(key) ?? { unsettled: 0, replaceable: undefined };
+    lanes.set(key, lane);
+    return lane;
   }
-  if (previous?.replaceableBy === owner && previous.phase !== 'sent') {
-    previous.call.abort(neverSentError('Replaced'));
-  }
-  return previous || debounce > 0 ? owner : undefined;
+
+  return {
+    replaceable: (key: unknown) => lanes.get(key)?.replaceable,
+    /**
+     * Takes a place for `call`. Replaceable if `canBeReplaced`, or if it has to wait for another one: it
+     * then replaces the call of its key that already was.
+     */
+    enter(key: unknown, call: QueuedCall, canBeReplaced: boolean): LanePlace {
+      const lane = laneOf(key);
+      const isReplaceable = canBeReplaced || lane.unsettled > 0;
+      lane.unsettled++;
+      if (isReplaceable) {
+        const replaced = lane.replaceable;
+        lane.replaceable = call;
+        replaced?.abort(neverSentError('Replaced'));
+      }
+      const markSent = () => {
+        if (lane.replaceable === call) {
+          lane.replaceable = undefined;
+        }
+      };
+      return {
+        markSent,
+        leave() {
+          markSent();
+          lane.unsettled--;
+          if (lane.unsettled === 0) {
+            lanes.delete(key);
+          }
+        },
+      };
+    },
+  };
+}
+
+/** The last call not settled that a call of `key` would wait for. */
+function lastTurnAhead(turns: Iterable<QueuedTurn>, key: unknown): QueuedTurn | undefined {
+  const isAhead = (turn: QueuedTurn) =>
+    turn.phase !== 'settled' && (key === undefined || turn.key === undefined || keysOf(turn).includes(key));
+  return Array.from(turns).filter(isAhead).at(-1);
 }
 
 const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
 
 export function createWriteQueue(): WriteQueue {
   const turns = new Set<QueuedTurn>();
+  const lanes = createLanes();
   let isSendScheduled = false;
 
   function scheduleSend(): void {
@@ -155,67 +203,64 @@ export function createWriteQueue(): WriteQueue {
 
   function leave(turn: QueuedTurn): void {
     turns.delete(turn);
-    turn.onLeave?.forEach((notify) => notify());
+    turn.leaveListeners.forEach((listener) => listener());
     scheduleSend();
   }
 
-  // Only latest-only queues need this index. A settled call no longer counts, even during
-  // its callbacks, while the FIFO still keeps its turn until those callbacks have run.
-  const lanes = new Map<unknown, Lane>();
-
-  function track(key: unknown, call: QueuedCall, replaceHead: boolean): void {
-    const lane = lanes.get(key) ?? { active: 0 };
-    const replaceable = replaceHead || lane.active > 0;
-    lane.active++;
-    lanes.set(key, lane);
-    if (replaceable) {
-      const previous = lane.waiting;
-      lane.waiting = call;
-      previous?.abort(neverSentError('Replaced'));
+  /**
+   * Replaces the last call ahead if `owner` made it. Never an earlier one: the new save would take its
+   * place, ahead of the write in between, e.g. a delete. Returns `owner` if the new call is replaceable.
+   */
+  function replaceOwnTurn(key: unknown, owner: symbol, debounce: number): symbol | undefined {
+    const ahead = lastTurnAhead(turns, key);
+    if (ahead?.replaceableBy === owner && ahead.phase !== 'sent') {
+      ahead.call.abort(neverSentError('Replaced'));
     }
-  }
-
-  function release(key: unknown, call: QueuedCall): void {
-    const lane = lanes.get(key)!;
-    if (lane.waiting === call) delete lane.waiting;
-    if (--lane.active === 0) lanes.delete(key);
+    return ahead || debounce > 0 ? owner : undefined;
   }
 
   return {
     turns,
-    waiting: (key) => lanes.get(key)?.waiting,
+    replaceable: lanes.replaceable,
     drain() {
-      if (!turns.size) return Promise.resolve();
-      // Subscribe only to current turns. Keep a counter so one slow write never retains its peers.
-      return new Promise<void>((resolve) => {
+      if (turns.size === 0) {
+        return Promise.resolve();
+      }
+      return new Promise((resolve) => {
+        // A count rather than the turns: a slow write would keep the inputs of the others in memory.
         let remaining = turns.size;
-        const left = () => {
-          if (--remaining === 0) resolve();
+        const onLeave = () => {
+          remaining--;
+          if (remaining === 0) {
+            resolve();
+          }
         };
-        for (const turn of turns) (turn.onLeave ??= []).push(left);
+        turns.forEach((turn) => turn.leaveListeners.push(onLeave));
       });
     },
-    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, sharedOwner, coalesce }: QueueSettings = IN_ORDER): Promise<T> {
+    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, replacesHead = false, sharedOwner }: QueueSettings = IN_ORDER): Promise<T> {
       const { abortSignal, finished } = call;
       // `key()` may have reset the mutation.
       if (abortSignal.aborted) {
         return Promise.reject(abortSignal.reason);
       }
-      if (keepsLatest) track(key, call, debounce > 0 || !!coalesce);
+      const place = keepsLatest ? lanes.enter(key, call, debounce > 0 || replacesHead) : undefined;
+      const replaceableBy = sharedOwner && replaceOwnTurn(key, sharedOwner, debounce);
       return new Promise<T>((resolve, reject) => {
         const turn: QueuedTurn = {
           key,
           call,
-          replaceableBy: sharedOwner && sharedSlot(turns, key, sharedOwner, debounce),
+          replaceableBy,
+          leaveListeners: [],
           phase: debounce > 0 ? 'delayed' : 'waiting',
           send() {
             turn.phase = 'sent';
-            if (keepsLatest && lanes.get(key)!.waiting === call) delete lanes.get(key)!.waiting;
+            place?.markSent();
             abortSignal.removeEventListener('abort', cancel);
             const response = callAsPromise(task);
             const onSettled = () => {
               turn.phase = 'settled';
-              if (keepsLatest) release(key, call);
+              place?.leave();
               // An aborted call finishes at once, but its write may still be on its way: wait for both.
               void finished.then(() => leave(turn));
             };
@@ -230,7 +275,7 @@ export function createWriteQueue(): WriteQueue {
         const timer = debounce > 0 ? setTimeout(elapsed, debounce) : undefined;
         function cancel(): void {
           clearTimeout(timer);
-          if (keepsLatest) release(key, call);
+          place?.leave();
           leave(turn);
           reject(abortSignal.reason);
         }

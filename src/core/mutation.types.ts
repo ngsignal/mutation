@@ -12,8 +12,8 @@ declare const mutationQueueBrand: unique symbol;
 export interface MutationQueue {
   readonly [mutationQueueBrand]: true;
   /**
-   * Resolves when the calls currently in this queue have left it, even on failure or cancellation.
-   * Later submissions are independent. Never await this from a write running on the same queue.
+   * Resolves once the calls already in the queue have left it, whatever their outcome. Calls made later
+   * don't extend the wait. Never await it in a `mutationFn` of the same queue: it would wait forever.
    */
   drain(): Promise<void>;
 }
@@ -29,7 +29,10 @@ export interface KeyedMutationQueue<TInput> {
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
 export interface QueueLatestConcurrency<TInput = unknown> {
   readonly mode: 'queue-latest';
-  /** Order autosaves with other writes. Replacement never crosses an intervening conflicting write. */
+  /**
+   * Orders the saves with the other writes of a `mutationQueue()`, e.g. a delete. A save made after one
+   * of them never replaces a save made before it.
+   */
   readonly queue?: MutationQueue;
   /**
    * Milliseconds a call waits after its `mutate()` before it is sent, e.g. to save once typing
@@ -87,34 +90,37 @@ export interface MutationOptions<
   ) => void;
   /**
    * `'parallel'` (the default): calls run at once. `'queue'`: one at a time, in call order. `'drop'`:
-   * a call made while one is in flight rejects at once (`'Dropped'`). `'queue-latest'`: `'queue'`
+   * a call made while one is in flight rejects at once (`'Dropped'`). `{ mode: 'drop', key }`: the
+   * same, per key, e.g. one delete at a time for each row of a list. `'queue-latest'`: `'queue'`
    * with one waiting call at most; a newer call replaces it (`'Replaced'`, never sent). Only for
    * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
    * same, each call waiting `debounce` ms after its `mutate()` before it is sent. Add a `key` when
-   * the mutation saves several documents: each one then has its own waiting call.
+   * the mutation saves several documents: each one then has its own waiting call. `{ mode: 'coalesce',
+   * merge }`: the same for partial writes (`PATCH`), merged instead of replaced.
    *
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
    * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
-   * queue without a key waits for every key, and the calls after it wait for it.
+   * queue without a key waits for every key, and the calls after it wait for it. `{ queue, keys }`: the
+   * same for a write that touches several entities, e.g. a move between two lists. At least one key.
    */
   concurrency?:
     | 'parallel'
     | 'queue'
     | 'queue-latest'
     | 'drop'
-    /** Reject only duplicates of an in-flight key. Read once before the call changes any state. */
     | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
     | QueueLatestConcurrency<TInput>
     | {
         readonly mode: 'coalesce';
-        /** Combine unsent inputs in submission order. Return a new input preserving the key. */
+        /** Merges a new input into the one still waiting. Returns a new input, with the same key. */
         readonly merge: (waiting: TInput, next: TInput) => TInput;
+        /** As for `'queue-latest'`. */
         readonly key?: (input: TInput) => string | number;
+        /** As for `'queue-latest'`. */
         readonly debounce?: number;
       }
     | MutationQueue
     | KeyedMutationQueue<TInput>
-    /** Reserve all listed keys together in submission order. Return at least one key. */
     | { readonly queue: MutationQueue; readonly keys: (input: TInput) => readonly (string | number)[]; readonly key?: never };
   /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */
   injector?: Injector;

@@ -600,27 +600,40 @@ describe('writes touching several keys', () => {
     expect(writeQueueOf(queue).turns.size).toBe(0);
   });
 
-  it('snapshots the keys once and frees all reservations on queued reset', async () => {
+  it('keeps the keys read at the call, even if their array changes while it waits', async () => {
     const queue = mutationQueue();
     const writes = manualWrites();
     const keys = ['A', 'B'];
     const move = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, keys: () => keys } });
     const edit = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, key: (id) => id } });
-    const first = edit.mutate('A');
-    const blocked = move.mutate('move');
+    void edit.mutate('A');
+    void move.mutate('move');
     keys.length = 0;
-    const second = edit.mutate('B');
+    void edit.mutate('B');
     await nextTask();
     expect(writes.started).toEqual(['A']);
+  });
+
+  it('frees all its keys when it is reset while it waits', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const move = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, keys: (pair) => [...pair] } });
+    const edit = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, key: (id) => id } });
+    void edit.mutate('A');
+    const waiting = move.mutate('AB');
+    void edit.mutate('B');
     move.reset();
-    await expect(blocked).rejects.toMatchObject({ message: 'NotStarted' });
+    await expect(waiting).rejects.toMatchObject({ message: 'NotStarted' });
     await nextTask();
     expect(writes.started).toEqual(['A', 'B']);
-    writes.resolve('B');
-    writes.resolve('A');
-    await Promise.all([first, second]);
-    await expect(move.mutate('empty')).rejects.toThrow(RangeError);
-    expect(move.isPending()).toBe(false);
+  });
+
+  it('fails a call without any key', async () => {
+    const mutationFn = vi.fn(async (input: string) => input);
+    const move = createMutation<string, string>({ mutationFn, concurrency: { queue: mutationQueue(), keys: () => [] } });
+    await expect(move.mutate('move')).rejects.toThrow(RangeError);
+    expect(move.error()).toBeInstanceOf(RangeError);
+    expect(mutationFn).not.toHaveBeenCalled();
   });
 
   it('matches a pairwise conflict check for arbitrary key sets', async () => {

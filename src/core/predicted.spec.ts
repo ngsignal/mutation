@@ -605,6 +605,45 @@ describe('with real resources', () => {
     http.verify();
   });
 
+  it.each(['a manual reload', 'new params'])('reloads for a write sent before %s, which may have brought a newer one', async (cause) => {
+    const server = { ...ada };
+    const page = signal(1);
+    const rename = controlledMutation<User>();
+    const loader = vi.fn(async () => [{ ...server }]);
+    const users = TestBed.runInInjectionContext(() =>
+      predictedResource(resource({ params: () => page(), loader }), { key: 'id', mutations: [update(rename.ref)] }),
+    );
+    await flush();
+
+    // The server applies this rename, then another user's. Only its response is late.
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    server.name = 'Ada Lovelace';
+    if (cause === 'new params') page.set(2);
+    else users.reload();
+    await flush();
+    await settled(rename.succeed());
+    await flush();
+
+    expect(users.value()).toEqual([{ id: 'a', name: 'Ada Lovelace' }]);
+    expect(loader).toHaveBeenCalledTimes(3);
+  });
+
+  it('writes the response of a call sent after the last load started', async () => {
+    const rename = controlledMutation<User>();
+    const loader = vi.fn(async () => [ada]);
+    const users = TestBed.runInInjectionContext(() => predictedResource(resource({ loader }), { key: 'id', mutations: [update(rename.ref)] }));
+    await flush();
+    users.reload();
+    await flush();
+
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    await settled(rename.succeed());
+    await flush();
+
+    expect(users.snapshot()).toEqual({ status: 'local', value: [{ id: 'a', name: 'Ada L.' }] });
+    expect(loader).toHaveBeenCalledTimes(2);
+  });
+
   describe('once the params changed', () => {
     const byTeam: Record<string, User[]> = { red: [ada], blue: [bob] };
     const cleo: User = { id: 'c', name: 'Cleo' };
@@ -686,11 +725,14 @@ describe('with real resources', () => {
     });
 
     it('still shows and writes a creation made during the first load', async () => {
+      const loads: ReturnType<typeof createDeferred<User[]>>[] = [];
       const create = controlledMutation<User>();
       const users = TestBed.runInInjectionContext(() =>
-        predictedResource(resource({ loader: async () => [ada] }), { key: 'id', mutations: [insert(create.ref)] }),
+        predictedResource(realResource(loads), { key: 'id', mutations: [insert(create.ref)] }),
       );
+      await flush();
       void create.ref.mutate(cleo);
+      loads[0].resolve([ada]);
       await flush();
       expect(users.value()).toEqual([ada, cleo]);
 

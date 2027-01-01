@@ -11,8 +11,8 @@ interface Flight {
 }
 
 const NOT_LANDED = Infinity;
-/** The view missed when the call left, and the calls that settled since. */
-const SENT_BEFORE_VIEW = -1;
+/** The call left before the view was created or a load started: the source may hold newer writes. */
+const SENT_BEFORE_SOURCE = -1;
 
 /**
  * Tells whether a settled call overlapped, in flight, a call on the same entity: their responses
@@ -51,7 +51,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
       // Known already if its mutation is listed twice, e.g. in an `insert()` and an `update()`.
       const id = idOf(call);
       const known = flights.get(id)?.keys ?? [];
-      flights.set(id, { keys: [...known, ...touched(change, [call.input])], sentAt: SENT_BEFORE_VIEW, landedAt: NOT_LANDED });
+      flights.set(id, { keys: [...known, ...touched(change, [call.input])], sentAt: SENT_BEFORE_SOURCE, landedAt: NOT_LANDED });
     }
   }
   const landedFlight = (call: CallRef) => {
@@ -76,6 +76,15 @@ export function trackContention({ changes, key }: KeyedChanges) {
 
   return {
     aborted: prune,
+    /** A load started: what it brings may be newer than the writes still in flight. */
+    loadStarted(): void {
+      const pending = pendingIds();
+      for (const [id, flight] of flights) {
+        if (pending.has(id)) {
+          flights.set(id, { ...flight, sentAt: SENT_BEFORE_SOURCE });
+        }
+      }
+    },
     sent(change: Change, call: CallRef): void {
       // In place of the flight "since ever" of a call that waited its turn when the view was created.
       flights.set(idOf(call), { keys: touched(change, [call.input]), sentAt: ++clock, landedAt: NOT_LANDED });
@@ -91,11 +100,11 @@ export function trackContention({ changes, key }: KeyedChanges) {
     /**
      * Whether a settled call overlapped another one on the same entity, or a prediction on it still
      * awaits a reload. One that never landed, its `mutationFn` having thrown at once, or that left
-     * before the view was created counts as contended: it can't be placed in time.
+     * before the view was created or a load started counts as contended: it can't be placed in time.
      */
     isContended(change: Change, settled: SettledCall, awaiting: readonly { readonly change: Change; readonly call: CallRef }[]): boolean {
       const own = landedFlight(settled.call);
-      if (!own || own.sentAt === SENT_BEFORE_VIEW) {
+      if (!own || own.sentAt === SENT_BEFORE_SOURCE) {
         return true;
       }
       const ownKeys = touchedOnceSettled(change, settled);

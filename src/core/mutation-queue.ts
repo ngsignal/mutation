@@ -16,7 +16,7 @@ export interface Turn {
   readonly phase: 'delayed' | 'waiting' | 'sent' | 'settled';
 }
 
-export interface QueueSettings {
+interface QueueSettings {
   /** How long a call waits after `mutate()`, even with nothing ahead. */
   readonly debounce: number;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */

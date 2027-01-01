@@ -21,8 +21,8 @@ interface QueueSettings {
   readonly debounce?: number | undefined;
   /** The most the `debounce` can hold a call back, counted from the first of those it replaced. */
   readonly maxWait?: number | undefined;
-  /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
-  readonly keepsLatest?: boolean;
+  /** Identifies a mutation that keeps its latest call only: a call that has to wait replaces its previous one, not sent yet. */
+  readonly latestOnly?: object | undefined;
 }
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
@@ -90,7 +90,8 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
-  readonly isReplaceable: boolean;
+  /** The `latestOnly` of the mutation whose next call can replace this one. None once sent. */
+  replaceableBy: object | undefined;
   /** When the `debounce` ends at the latest, on `performance.now()`. A call that replaces this one keeps it. */
   readonly deadline: number;
   readonly call: QueuedCall;
@@ -127,16 +128,14 @@ export function createWriteQueue(): WriteQueue {
     scheduleSend();
   }
 
-  /** Whether a call of `key` is still waiting or in flight: once settled, a callback's call is the next head. */
-  function isKeyBusy(key: unknown): boolean {
-    return Array.from(turns).some((turn) => sameKey(turn.key, key) && turn.phase !== 'settled');
-  }
-
-  /** The call of `key` a newer one replaces, if any: there is at most one. */
-  function findReplaceable(key: unknown): QueuedTurn | undefined {
-    return Array.from(turns).find(
-      (turn) => sameKey(turn.key, key) && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting'),
-    );
+  /**
+   * The last call a new one of `key` waits for. Once settled, a call no longer counts, even while its
+   * callbacks run: the first call they make is the next head.
+   */
+  function findAhead(key: unknown): QueuedTurn | undefined {
+    return Array.from(turns)
+      .filter((turn) => turn.phase !== 'settled' && (key === undefined || turn.key === undefined || sameKey(turn.key, key)))
+      .at(-1);
   }
 
   /** Runs `task` when its turn comes, once `delay` ms have passed. */
@@ -148,6 +147,7 @@ export function createWriteQueue(): WriteQueue {
         phase: delay > 0 ? 'delayed' : 'waiting',
         send() {
           turn.phase = 'sent';
+          turn.replaceableBy = undefined;
           abortSignal.removeEventListener('abort', cancel);
           const response = callAsPromise(task);
           const onSettled = () => {
@@ -177,18 +177,20 @@ export function createWriteQueue(): WriteQueue {
 
   return {
     turns,
-    run(key, task, call, { debounce = 0, maxWait = Infinity, keepsLatest = false } = {}) {
+    run(key, task, call, { debounce = 0, maxWait = Infinity, latestOnly } = {}) {
       // `key()` may have reset the mutation.
       if (call.abortSignal.aborted) {
         return Promise.reject(call.abortSignal.reason);
       }
-      const isReplaceable = keepsLatest && (debounce > 0 || isKeyBusy(key));
-      const replaced = isReplaceable ? findReplaceable(key) : undefined;
+      const ahead = latestOnly && findAhead(key);
+      // Only the one right ahead: replacing an earlier one would overtake the write in between, e.g. a delete.
+      const replaced = ahead?.replaceableBy === latestOnly ? ahead : undefined;
       replaced?.call.abort(neverSentError('Replaced'));
 
       const now = performance.now();
       const deadline = replaced?.deadline ?? now + maxWait;
-      return takeTurn(task, Math.min(debounce, deadline - now), { key, call, isReplaceable, deadline });
+      const replaceableBy = debounce > 0 || ahead ? latestOnly : undefined;
+      return takeTurn(task, Math.min(debounce, deadline - now), { key, call, replaceableBy, deadline });
     },
   };
 }

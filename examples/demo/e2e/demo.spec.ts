@@ -91,6 +91,17 @@ test('Autosave: editing a document keeps the waiting save of the other', async (
   await expect(page.getByText('PUT /docs/B "yo" done')).toBeVisible();
 });
 
+test('Autosave: a delete waits for the save still in its debounce', async ({ page }) => {
+  await open(page, '/autosave');
+  await page.getByLabel('Debounce').selectOption('1000');
+  await page.getByRole('textbox', { name: 'Doc B' }).pressSequentially('hi', { delay: 30 });
+  await page.getByRole('button', { name: 'Delete both' }).click();
+
+  await expect(page.getByText('DELETE /docs done')).toBeVisible();
+  await expect(page.getByText('PUT /docs/B "hi" done')).toBeVisible();
+  await expect(page.getByText('A: "" · B: ""')).toBeVisible();
+});
+
 test('Form submit: a double click charges once with drop, twice without', async ({ page }) => {
   await open(page, '/form-submit');
   const demo = page.locator('app-pay-demo');

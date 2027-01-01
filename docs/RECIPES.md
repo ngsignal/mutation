@@ -268,7 +268,7 @@ readonly save = httpMutation<Doc, Doc>(
   more recent state.
 - Give a `key` to a mutation that saves several documents, or saving one replaces the waiting save of
   another, never sent.
-- No shared queue: a delete isn't ordered with the saves still waiting.
+- A delete isn't ordered with the saves still waiting, unless they [share a queue](#deleting-an-autosaved-document).
 - A save that timed out can still land after the next one: see [late writes](#late-writes).
 
 While nothing is in flight, each call is sent at once: someone typing slowly sends one save per
@@ -309,6 +309,29 @@ and `onError` for the one that failed. Listed in a
 Leaving the page loses the last edit: the call still waiting is never sent. Ask first with the guard,
 or create the mutation [in a root service](#requests-that-must-outlive-the-component), which sends it
 once its delay ends.
+
+### Deleting an autosaved document
+
+Edit a document, then delete it before its save has left: the delete goes first, and the save that
+follows fails with a 404, or creates the document again. Give both the same queue:
+
+```ts
+private readonly docWrites = mutationQueue();
+
+readonly save = httpMutation<Doc, Doc>(
+  (doc) => ({ method: 'PUT', url: `/api/docs/${doc.id}`, body: doc }),
+  { concurrency: { mode: 'queue-latest', queue: this.docWrites, debounce: 500, key: (doc) => doc.id } },
+);
+
+readonly remove = httpMutation<string, void>(
+  (id) => ({ method: 'DELETE', url: `/api/docs/${id}` }),
+  { concurrency: { queue: this.docWrites, key: (id) => id } },
+);
+```
+
+The delete leaves once the last save has settled, its `debounce` included. The other documents are still
+saved meanwhile. A save made after the delete leaves after it: stop accepting edits once a document is
+being deleted.
 
 ## Leaving a page while writes are pending
 

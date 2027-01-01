@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Feature: `concurrency: { mode: 'queue-latest', queue }` orders an autosave with the other writes of a
+  `mutationQueue()`. Without it, a delete leaves before the save still waiting, which can create the
+  document again. See [the recipe](./docs/RECIPES.md#deleting-an-autosaved-document).
+
 ## 0.16.0
 
 - Feature: `concurrency: { mode: 'queue-latest', debounce: 500, maxWait: 5000 }` saves at least every

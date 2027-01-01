@@ -49,12 +49,13 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
 /** The longest delay `setTimeout()` takes, about 24.8 days: it runs at once past it. */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key. */
+/** `'queue-latest'` and its settings: a single waiting slot per key, in a queue of its own or a shared one. */
 function createQueueLatestGate<TInput>({
   debounce = 0,
   maxWait = Infinity,
   key = noKey,
-}: Pick<QueueLatestConcurrency, 'debounce' | 'maxWait'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
+  queue: shared,
+}: Pick<QueueLatestConcurrency, 'debounce' | 'maxWait' | 'queue'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
@@ -63,11 +64,12 @@ function createQueueLatestGate<TInput>({
   if (!(maxWait >= debounce)) {
     throw new RangeError(`maxWait must be at least the debounce (${debounce}), got ${maxWait}`);
   }
-  const queue = createWriteQueue();
-  return {
+  const queue = shared ? writeQueueOf(shared) : createWriteQueue();
+  const gate: ConcurrencyGate<TInput> = {
     admit: () => true,
-    run: (task, call) => queue.run(key(call.input), task, call, { debounce, maxWait, keepsLatest: true }),
+    run: (task, call) => queue.run(key(call.input), task, call, { debounce, maxWait, latestOnly: gate }),
   };
+  return gate;
 }
 
 function createDropGate<TInput>(): ConcurrencyGate<TInput> {

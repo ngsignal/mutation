@@ -116,14 +116,7 @@ function trackCalls(
   const { confirmed, reloadWanted } = tracking;
   const contention = trackContention(view);
   const outdated = trackOutdatedCalls(view, confirmed, injector);
-  effect(
-    () => {
-      if (source.isLoading()) {
-        untracked(() => contention.loadStarted());
-      }
-    },
-    { injector },
-  );
+  onLoadStart(source, contention.loadStarted, injector);
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
@@ -187,6 +180,18 @@ function trackOutdatedCalls({ source, changes }: View, confirmed: Signal<readonl
 interface LoadState {
   readonly isLoading: boolean;
   readonly calls: readonly CallRef[];
+}
+
+/** Runs `listener` when a load starts: the first one, one with new params or a reload. */
+function onLoadStart(source: Source<unknown>, listener: () => void, injector: Injector): void {
+  effect(
+    () => {
+      if (source.isLoading()) {
+        untracked(listener);
+      }
+    },
+    { injector },
+  );
 }
 
 function hasPendingCalls(changes: readonly Change[]): boolean {

@@ -11,6 +11,8 @@ interface Flight {
 }
 
 const NOT_LANDED = Infinity;
+/** The view missed when the call left, and the calls that settled since. */
+const SENT_BEFORE_VIEW = -1;
 
 /**
  * Tells whether a settled call overlapped, in flight, a call on the same entity: their responses
@@ -49,7 +51,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
       // Known already if its mutation is listed twice, e.g. in an `insert()` and an `update()`.
       const id = idOf(call);
       const known = flights.get(id)?.keys ?? [];
-      flights.set(id, { keys: [...known, ...touched(change, [call.input])], sentAt: -1, landedAt: NOT_LANDED });
+      flights.set(id, { keys: [...known, ...touched(change, [call.input])], sentAt: SENT_BEFORE_VIEW, landedAt: NOT_LANDED });
     }
   }
   const landedFlight = (call: CallRef) => {
@@ -88,12 +90,12 @@ export function trackContention({ changes, key }: KeyedChanges) {
     },
     /**
      * Whether a settled call overlapped another one on the same entity, or a prediction on it still
-     * awaits a reload. One that never landed, its `mutationFn` having thrown at once, counts as
-     * contended: it can't be placed in time.
+     * awaits a reload. One that never landed, its `mutationFn` having thrown at once, or that left
+     * before the view was created counts as contended: it can't be placed in time.
      */
     isContended(change: Change, settled: SettledCall, awaiting: readonly { readonly change: Change; readonly call: CallRef }[]): boolean {
       const own = landedFlight(settled.call);
-      if (!own) {
+      if (!own || own.sentAt === SENT_BEFORE_VIEW) {
         return true;
       }
       const ownKeys = touchedOnceSettled(change, settled);

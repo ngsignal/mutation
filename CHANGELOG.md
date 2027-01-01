@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Fix: `predictedResource()` reloads for a write sent before the view was created, instead of writing its response: a slow one could replace a newer value, already loaded.
 - Fix: a slow write no longer keeps the inputs of completed writes in memory through the overlap history of `predictedResource()`.
 - Fix: a call without a key, reset or replaced while it waits in a queue, no longer holds the calls behind it.
 - Fix: an autosave replaced in `'queue-latest'` no longer stays in memory until the save in flight settles.

@@ -309,6 +309,8 @@ never shows in between. The source reloads instead:
 - when another call on the same entity was in flight at the same time (for `insert()`, any other
   creation): their responses may land out of order. A call waiting in a queue isn't in flight: a
   `mutationQueue()` keyed by entity writes every response;
+- when the request left before the view was created, e.g. a save still pending when its page opens:
+  the view can't tell which calls it overlapped;
 - when the response reaches nothing: no key, an entity not in the list, an empty
   body for `insert()` or `update()`;
 - when the source is loading, since writing would abort the load;

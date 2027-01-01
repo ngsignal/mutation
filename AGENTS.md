@@ -31,8 +31,7 @@ stop if one answer is missing:
 2. **What happens on `main`?** Reproduce it with a throwaway spec. Not reproduced: no feature.
 3. **How far does an app get without the library?** Write that code. If it is short and right, it is a
    recipe.
-4. **What is the smallest version?** Count the lines it adds to `src/`, specs excluded. Past about 30,
-   look for a shorter one first. An index or a cache needs a measurement at a realistic size.
+4. **What is the smallest version?** An index or a cache needs a measurement at a realistic size.
 
 One need per PR, based on `main`, never stacked on another open PR. The same rule works the other way:
 don't turn a PR down as useless before trying what it fixes.

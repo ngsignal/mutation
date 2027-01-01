@@ -41,7 +41,7 @@ argument.
 | `onSuccess?`  | `(output: TOutput, input: TInput, context: MutationCallbackContext) => void`   |
 | `onError?`    | `(error: TError, input: TInput, context: MutationCallbackContext) => void`     |
 | `onSettled?`  | `(output: TOutput \| undefined, error: TError \| undefined, input: TInput, context: MutationCallbackContext) => void` |
-| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'queue-latest', debounce?, maxWait?, key?, queue? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
+| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'drop', key } \| { mode: 'queue-latest', debounce?, maxWait?, key?, queue? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
 | `injector?`   | `Injector`: creates the mutation outside an injection context (e.g. factory functions) |
 | `debugName?`  | `string`: names the state signals in Angular DevTools (`'save'` → `save.status`), the HTTP ones included |
 
@@ -164,10 +164,11 @@ What happens to a second call while one is still in flight:
 | `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
 | `{ mode: 'queue-latest', queue }` | Like `'queue-latest'`, in order with the other writes of that `mutationQueue()`. A save never replaces one made before another mutation's write that it has to wait for | Autosave a document that can be deleted |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
+| `{ mode: 'drop', key }` | Like `'drop'`, per key: only rejects a call with the same key as one in flight | Delete buttons in a list |
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
 
-Both keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
+Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.
 
 In every mode, the state signals follow the latest call of the mutation itself. Shared queues work
@@ -188,7 +189,7 @@ have reached the server:
 
 | Cancelled by                                      | Message                           | Write sent?                    |
 | ------------------------------------------------- | --------------------------------- | ------------------------------ |
-| `concurrency: 'drop'`, a call already in flight   | `'Dropped'`                       | No                             |
+| `concurrency: 'drop'`, a call already in flight (with the same key, if any) | `'Dropped'`                       | No                             |
 | `concurrency: 'queue-latest'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
 | `mutate()` after the injection context is destroyed | `'Destroyed'`                   | No                             |
 | `reset()`/destroy while queued or in its `debounce` | `'NotStarted'`, at once           | No                             |

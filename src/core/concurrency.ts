@@ -8,7 +8,7 @@ interface GateCall<TInput> extends QueuedCall {
 
 /** A concurrency mode: it frees what it holds by itself, when the call settles or aborts. */
 export interface ConcurrencyGate<TInput> {
-  admit(): boolean;
+  admit(input: TInput): boolean;
   run<T>(task: () => Promise<T>, call: GateCall<TInput>): Promise<T>;
 }
 
@@ -21,13 +21,13 @@ export function createConcurrencyGate<TInput>(
     case 'queue-latest':
       return createQueueLatestGate({});
     case 'drop':
-      return createDropGate();
+      return createDropGate(noKey);
     case 'parallel':
     case undefined:
       return { admit: () => true, run: (task) => task() };
     default:
       if ('mode' in concurrency) {
-        return createQueueLatestGate(concurrency);
+        return concurrency.mode === 'drop' ? createDropGate(concurrency.key) : createQueueLatestGate(concurrency);
       }
       return 'key' in concurrency
         ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
@@ -72,16 +72,24 @@ function createQueueLatestGate<TInput>({
   return gate;
 }
 
-function createDropGate<TInput>(): ConcurrencyGate<TInput> {
-  let holder: AbortSignal | undefined;
+function createDropGate<TInput>(key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
+  const holders = new Map<unknown, AbortSignal>();
   return {
-    admit: () => holder === undefined,
-    run(task, { abortSignal }) {
-      holder = abortSignal;
+    admit(input) {
+      try {
+        return !holders.has(key(input));
+      } catch {
+        // `run()` calls it again, where a failure reaches `error()` and `onError`.
+        return true;
+      }
+    },
+    run(task, { input, abortSignal }) {
+      const callKey = key(input);
+      holders.set(callKey, abortSignal);
       // An aborted call that settles later must not unlock a newer call: only the holder can.
       const unlock = () => {
-        if (holder === abortSignal) {
-          holder = undefined;
+        if (holders.get(callKey) === abortSignal) {
+          holders.delete(callKey);
         }
       };
       abortSignal.addEventListener('abort', unlock);

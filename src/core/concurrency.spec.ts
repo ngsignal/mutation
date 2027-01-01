@@ -1,6 +1,8 @@
 import {
-  EnvironmentInjector,
   createEnvironmentInjector,
+  effect,
+  EnvironmentInjector,
+  signal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import * as fc from 'fast-check';
@@ -1231,5 +1233,110 @@ describe('properties', () => {
       }),
       { numRuns: 60 },
     );
+  });
+});
+
+describe('drop per key', () => {
+  it('drops a call with the key of one in flight, until that one settles', async () => {
+    const remove = createMutation<string, string>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: async (id) => id,
+    });
+    const first = remove.mutate('a');
+    const duplicate = remove.mutate('a');
+    const other = remove.mutate('b');
+    await expect(duplicate).rejects.toMatchObject({ message: 'Dropped' });
+    expect(await duplicate.catch(wasNeverSent)).toBe(true);
+    await expect(Promise.all([first, other])).resolves.toEqual(['a', 'b']);
+    await expect(remove.mutate('a')).resolves.toBe('a');
+  });
+
+  it('leaves the signals, the callbacks and the pending tasks alone when it drops a call', async () => {
+    const tasks = spyOnPendingTasks();
+    const onSettled = vi.fn();
+    const remove = createMutation<string, string>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: async (id) => id,
+      onSettled,
+    });
+    const calls = [remove.mutate('a'), remove.mutate('b')];
+    void remove.mutate('a');
+    expect(remove.input()).toBe('b');
+    expect(remove.pendingInputs()).toEqual(['a', 'b']);
+    expect(tasks).toHaveLength(2);
+    await Promise.all(calls);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    [NaN, NaN],
+    [0, -0],
+  ])('compares keys like a Map: %s and %s are the same', async (key, sameKey) => {
+    const remove = createMutation<number, number>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: async (id) => id,
+    });
+    void remove.mutate(key);
+    await expect(remove.mutate(sameKey)).rejects.toMatchObject({ message: 'Dropped' });
+  });
+
+  it('does not track the signals its key reads', () => {
+    const listId = signal('list');
+    const remove = createMutation<string, string>({
+      concurrency: { mode: 'drop', key: (id) => `${listId()}/${id}` },
+      mutationFn: async (id) => id,
+    });
+    let runs = 0;
+    TestBed.runInInjectionContext(() =>
+      effect(() => {
+        runs++;
+        void remove.mutate('a');
+      }),
+    );
+    TestBed.tick();
+
+    listId.set('other');
+    TestBed.tick();
+
+    expect(runs).toBe(1);
+  });
+
+  it('keeps the new holder after a reset and a late response for the same key', async () => {
+    const old = createDeferred<void>();
+    const current = createDeferred<void>();
+    const save = createMutation<string, void>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: sequencedMutationFn(old, current),
+    });
+    void save.mutate('a');
+    save.reset();
+    const latest = save.mutate('a');
+    old.resolve();
+    await nextTask();
+    await expect(save.mutate('a')).rejects.toMatchObject({ message: 'Dropped' });
+    current.resolve();
+    await latest;
+  });
+
+  it('fails the call when its key throws, without sending it or blocking the next one', async () => {
+    const mutationFn = vi.fn(async (id: string) => id);
+    const onError = vi.fn();
+    const remove = createMutation<string, string>({
+      concurrency: {
+        mode: 'drop',
+        key: (id) => {
+          if (!id) throw new Error('invalid key');
+          return id;
+        },
+      },
+      mutationFn,
+      onError,
+    });
+    await expect(remove.mutate('')).rejects.toThrow('invalid key');
+    expect(remove.error()).toEqual(new Error('invalid key'));
+    expect(onError).toHaveBeenCalledOnce();
+    expect(remove.isPending()).toBe(false);
+    expect(mutationFn).not.toHaveBeenCalled();
+    await expect(remove.mutate('a')).resolves.toBe('a');
   });
 });

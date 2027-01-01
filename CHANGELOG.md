@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
 - Fix: `predictedResource()` reloads for a write still in flight when a load starts, e.g. after a filter changes, instead of writing its response: a slow one could replace a newer value, already loaded.
 - Fix: `predictedResource()` reloads for a write sent before the view was created, instead of writing its response: a slow one could replace a newer value, already loaded.
 - Fix: a slow write no longer keeps the inputs of completed writes in memory through the overlap history of `predictedResource()`.

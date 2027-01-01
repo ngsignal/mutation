@@ -1146,3 +1146,30 @@ describe('properties', () => {
     );
   });
 });
+
+it('keeps the first and last of each burst per key, even when reusing an idle queue', async () => {
+  const keys = fc.array(fc.constantFrom(NaN, -0, 0, '0', 1, '1'), { minLength: 1, maxLength: 40 });
+  await fc.assert(
+    fc.asyncProperty(keys, async (burst) => {
+      const sent: number[] = [];
+      const save = createMutation<number, void>({
+        concurrency: { mode: 'queue-latest', key: (i) => burst[i] },
+        mutationFn: async (i) => { sent.push(i); },
+      });
+      const first = new Map<string | number, number>();
+      const last = new Map<string | number, number>();
+      burst.forEach((key, i) => {
+        if (!first.has(key)) first.set(key, i);
+        last.set(key, i);
+      });
+      const expected = [...new Set([...first.values(), ...last.values()])].sort((a, b) => a - b);
+      for (let round = 0; round < 2; round++) {
+        sent.length = 0;
+        const outcomes = await Promise.allSettled(burst.map((_, i) => save.mutate(i)));
+        expect(sent.sort((a, b) => a - b)).toEqual(expected);
+        expect(outcomes.map((o) => o.status)).toEqual(burst.map((_, i) => expected.includes(i) ? 'fulfilled' : 'rejected'));
+        expect(save.pendingInputs()).toEqual([]);
+      }
+    }),
+  );
+});

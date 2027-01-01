@@ -88,14 +88,13 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
-  readonly isReplaceable: boolean;
   readonly call: QueuedCall;
   send(): void;
 }
 
-// SameValueZero, like the Set in sendableTurns(): NaN matches itself and both signs of zero match.
-function sameKey(a: unknown, b: unknown): boolean {
-  return a === b || (Number.isNaN(a) && Number.isNaN(b));
+interface Lane {
+  active: number;
+  waiting?: QueuedCall;
 }
 
 const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
@@ -125,17 +124,26 @@ export function createWriteQueue(): WriteQueue {
     scheduleSend();
   }
 
-  /** Whether a call of `key` is still waiting or in flight: once settled, a callback's call is the next head. */
-  function isKeyBusy(key: unknown): boolean {
-    return Array.from(turns).some((turn) => sameKey(turn.key, key) && turn.phase !== 'settled');
+  // Only latest-only queues need this index. A settled call no longer counts, even during
+  // its callbacks, while the FIFO still keeps its turn until those callbacks have run.
+  const lanes = new Map<unknown, Lane>();
+
+  function track(key: unknown, call: QueuedCall, debounce: number): void {
+    const lane = lanes.get(key) ?? { active: 0 };
+    const replaceable = debounce > 0 || lane.active > 0;
+    lane.active++;
+    lanes.set(key, lane);
+    if (replaceable) {
+      const previous = lane.waiting;
+      lane.waiting = call;
+      previous?.abort(neverSentError('Replaced'));
+    }
   }
 
-  function replaceWaiting(key: unknown): void {
-    for (const turn of turns) {
-      if (sameKey(turn.key, key) && turn.isReplaceable && (turn.phase === 'delayed' || turn.phase === 'waiting')) {
-        turn.call.abort(neverSentError('Replaced'));
-      }
-    }
+  function release(key: unknown, call: QueuedCall): void {
+    const lane = lanes.get(key)!;
+    if (lane.waiting === call) delete lane.waiting;
+    if (--lane.active === 0) lanes.delete(key);
   }
 
   return {
@@ -146,22 +154,20 @@ export function createWriteQueue(): WriteQueue {
       if (abortSignal.aborted) {
         return Promise.reject(abortSignal.reason);
       }
-      const isReplaceable = keepsLatest && (debounce > 0 || isKeyBusy(key));
-      if (isReplaceable) {
-        replaceWaiting(key);
-      }
+      if (keepsLatest) track(key, call, debounce);
       return new Promise<T>((resolve, reject) => {
         const turn: QueuedTurn = {
           key,
           call,
-          isReplaceable,
           phase: debounce > 0 ? 'delayed' : 'waiting',
           send() {
             turn.phase = 'sent';
+            if (keepsLatest && lanes.get(key)!.waiting === call) delete lanes.get(key)!.waiting;
             abortSignal.removeEventListener('abort', cancel);
             const response = callAsPromise(task);
             const onSettled = () => {
               turn.phase = 'settled';
+              if (keepsLatest) release(key, call);
               // An aborted call finishes at once, but its write may still be on its way: wait for both.
               void finished.then(() => leave(turn));
             };
@@ -176,6 +182,7 @@ export function createWriteQueue(): WriteQueue {
         const timer = debounce > 0 ? setTimeout(elapsed, debounce) : undefined;
         function cancel(): void {
           clearTimeout(timer);
+          if (keepsLatest) release(key, call);
           leave(turn);
           reject(abortSignal.reason);
         }

@@ -23,7 +23,8 @@
     }
   </ul>
   <p class="hint">
-    Delete Ada, then quickly Grace (always fails); then submit two names quickly. Each call takes
+    Delete Ada, then quickly Grace (always fails). Keyed <code>drop</code> guards each user
+    separately. Then submit two names quickly. Each call takes
     2 s (an artificial delay).
   </p>
   <form (submit)="$event.preventDefault(); createUser.mutate(nameInput.value)">

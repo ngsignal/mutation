@@ -8,8 +8,8 @@ interface GateCall<TInput> extends QueuedCall {
 
 /** A concurrency mode: it frees what it holds by itself, when the call settles or aborts. */
 export interface ConcurrencyGate<TInput> {
-  admit(): boolean;
-  run<T>(task: () => Promise<T>, call: GateCall<TInput>): Promise<T>;
+  admit(input: TInput): false | { input: TInput; key?: unknown };
+  run<T>(task: () => Promise<T>, call: GateCall<TInput>, key?: unknown): Promise<T>;
 }
 
 export function createConcurrencyGate<TInput>(
@@ -21,12 +21,13 @@ export function createConcurrencyGate<TInput>(
     case 'queue-latest':
       return createQueueLatestGate();
     case 'drop':
-      return createDropGate();
+      return createDropGate(noKey);
     case 'parallel':
     case undefined:
-      return { admit: () => true, run: (task) => task() };
+      return { admit: (input) => ({ input }), run: (task) => task() };
     default:
       if ('mode' in concurrency) {
+        if (concurrency.mode === 'drop') return createDropGate(concurrency.key);
         return createQueueLatestGate(concurrency.debounce, concurrency.key);
       }
       return 'key' in concurrency
@@ -41,7 +42,7 @@ function noKey(): undefined {
 
 function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
   return {
-    admit: () => true,
+    admit: (input) => ({ input }),
     run: (task, call) => queue.run(key(call.input), task, call),
   };
 }
@@ -57,22 +58,24 @@ function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unk
   }
   const queue = createWriteQueue();
   return {
-    admit: () => true,
+    admit: (input) => ({ input }),
     run: (task, call) => queue.run(key(call.input), task, call, { debounce, keepsLatest: true }),
   };
 }
 
-function createDropGate<TInput>(): ConcurrencyGate<TInput> {
-  let holder: AbortSignal | undefined;
+function createDropGate<TInput>(keyOf: (input: TInput) => unknown): ConcurrencyGate<TInput> {
+  const holders = new Map<unknown, AbortSignal>();
   return {
-    admit: () => holder === undefined,
-    run(task, { abortSignal }) {
-      holder = abortSignal;
-      // An aborted call that settles later must not unlock a newer call: only the holder can.
+    admit(input) {
+      const key = keyOf(input);
+      return holders.has(key) ? false : { input, key };
+    },
+    run(task, { abortSignal }, key) {
+      holders.set(key, abortSignal);
+      // A late settlement after reset must not release the next holder of this key.
       const unlock = () => {
-        if (holder === abortSignal) {
-          holder = undefined;
-        }
+        abortSignal.removeEventListener('abort', unlock);
+        if (holders.get(key) === abortSignal) holders.delete(key);
       };
       abortSignal.addEventListener('abort', unlock);
       return callAsPromise(task).finally(unlock);

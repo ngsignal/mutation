@@ -36,6 +36,7 @@ export class ConcurrentPage {
   protected readonly deleteUser = mutation<User, void, Error>(
     (user, abortSignal) => this.server.deleteUser(user, abortSignal),
     {
+      concurrency: { mode: 'drop', key: (user) => user.id },
       onSuccess: (_result, user, { isLatest }) => {
         this.users.update((current) => current.filter((u) => u.id !== user.id));
         this.log.add(`deleteUser("${user.name}") succeeded, isLatest: ${isLatest}`);

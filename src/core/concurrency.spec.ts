@@ -1173,3 +1173,56 @@ it('keeps the first and last of each burst per key, even when reusing an idle qu
     }),
   );
 });
+
+describe('drop per key', () => {
+  it('drops only duplicates without changing tasks, signals or callbacks', async () => {
+    const tasks = spyOnPendingTasks();
+    const key = vi.fn((id: number) => id);
+    const onSettled = vi.fn();
+    const remove = createMutation<number, number>({
+      concurrency: { mode: 'drop', key },
+      mutationFn: async (id) => id,
+      onSettled,
+    });
+    const first = remove.mutate(NaN);
+    const second = remove.mutate(0);
+    const duplicate = remove.mutate(NaN);
+    const zero = remove.mutate(-0);
+    expect(remove.pendingInputs()).toEqual([NaN, 0]);
+    expect(remove.input()).toBe(0);
+    expect(tasks).toHaveLength(2);
+    expect(key).toHaveBeenCalledTimes(4);
+    await expect(duplicate).rejects.toMatchObject({ message: 'Dropped' });
+    expect(await zero.catch(wasNeverSent)).toBe(true);
+    await Promise.all([first, second]);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+    await expect(remove.mutate(0)).resolves.toBe(0);
+  });
+
+  it('keeps the new holder after a reset and a late response for the same key', async () => {
+    const old = createDeferred<void>();
+    const current = createDeferred<void>();
+    const save = createMutation<string, void>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: sequencedMutationFn(old, current),
+    });
+    void save.mutate('a');
+    save.reset();
+    const latest = save.mutate('a');
+    old.resolve();
+    await nextTask();
+    await expect(save.mutate('a')).rejects.toMatchObject({ message: 'Dropped' });
+    current.resolve();
+    await latest;
+  });
+
+  it('rejects a throwing key before admitting the call', async () => {
+    const remove = createMutation<string, void>({
+      concurrency: { mode: 'drop', key: () => { throw new Error('invalid key'); } },
+      mutationFn: vi.fn(),
+    });
+    await expect(remove.mutate('a')).rejects.toThrow('invalid key');
+    expect(remove.isIdle()).toBe(true);
+    expect(remove.isPending()).toBe(false);
+  });
+});

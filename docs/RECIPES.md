@@ -203,6 +203,18 @@ Pitfalls:
 - **Several tabs or users**: a queue only orders the writes of one tab. Have the server check a
   version, as for [late writes](#late-writes).
 
+### Rejecting duplicate clicks per row
+
+```ts
+readonly remove = mutation((id: string, signal) => this.api.remove(id, signal), {
+  concurrency: { mode: 'drop', key: (id) => id },
+});
+```
+
+A second click on the same row rejects with `Dropped`. Other rows stay usable. The key runs once
+before admission. If it throws, the promise rejects and the mutation stays untouched. Keep it pure.
+The signals still reflect the latest admitted call across all rows.
+
 ### Late writes
 
 After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be

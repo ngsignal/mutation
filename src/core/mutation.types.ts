@@ -94,6 +94,8 @@ export interface MutationOptions<
     | 'queue'
     | 'queue-latest'
     | 'drop'
+    /** Reject only duplicates of an in-flight key. Read once before the call changes any state. */
+    | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
     | QueueLatestConcurrency<TInput>
     | MutationQueue
     | KeyedMutationQueue<TInput>;

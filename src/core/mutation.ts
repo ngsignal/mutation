@@ -161,13 +161,13 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     if (destroyRef.destroyed) {
       return Promise.reject(neverSentError('Destroyed'));
     }
-    if (!gate.admit()) {
-      return Promise.reject(neverSentError('Dropped'));
-    }
     return runCall(input);
   }
 
-  async function runCall(input: TInput): Promise<TOutput> {
+  async function runCall(submitted: TInput): Promise<TOutput> {
+    const admission = untracked(() => gate.admit(submitted));
+    if (!admission) throw neverSentError('Dropped');
+    const { input, key } = admission;
     // Before the call is tracked: nothing between `calls.start()` and the `try` can throw.
     const extra = adapter.createContext();
     const call = untracked(() => {
@@ -189,7 +189,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
           const landed = () => runCallback(() => views.landed(call));
           void Promise.resolve(response).then(landed, landed);
           return response;
-        }, call),
+        }, call, key),
       );
       // Aborted before it ran: never sent, with the gate's reason if it gave one ('Replaced').
       const abortReason = () => {

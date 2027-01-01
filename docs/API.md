@@ -164,8 +164,9 @@ What happens to a second call while one is still in flight:
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
+| `{ mode: 'drop', key }` | Rejects a duplicate in flight for that key. Other keys run at once. | Delete buttons in a list |
 
-Both keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
+Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.
 
 In every mode, the state signals follow the latest call of the mutation itself. Shared queues work
@@ -186,7 +187,7 @@ have reached the server:
 
 | Cancelled by                                      | Message                           | Write sent?                    |
 | ------------------------------------------------- | --------------------------------- | ------------------------------ |
-| `concurrency: 'drop'`, a call already in flight   | `'Dropped'`                       | No                             |
+| `'drop'` or a busy key in keyed `'drop'`   | `'Dropped'`                       | No                             |
 | `concurrency: 'queue-latest'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
 | `mutate()` after the injection context is destroyed | `'Destroyed'`                   | No                             |
 | `reset()`/destroy while queued or in its `debounce` | `'NotStarted'`, at once           | No                             |

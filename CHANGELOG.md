@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.15.1
 
 - Fix: `predictedResource()` reloads for a write in flight when the view is created or when a load
   starts, e.g. after a filter changes, instead of writing its response: a slow one could replace a

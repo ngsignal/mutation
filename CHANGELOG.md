@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Feature: `concurrency: { mode: 'queue-latest', debounce: 500, maxWait: 5000 }` saves at least every
+  5 seconds while someone types without a pause. With a `debounce` alone, nothing is sent until they
+  do. See [Autosaving](./docs/RECIPES.md#autosaving).
+
 ## 0.15.1
 
 - Fix: `predictedResource()` reloads for a write in flight when the view is created or when a load

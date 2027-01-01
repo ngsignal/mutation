@@ -79,7 +79,8 @@ mode and never unlocks a gate.
   only when its write settles. The gate wraps `adapter.run`, so `request()` runs when the call leaves.
 - **`'queue-latest'`** is a queue of its own with `keepsLatest`. A call that has to wait, or with a
   `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
-  so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`.
+  so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`. A call
+  inherits the `deadline` of the one it replaces: `maxWait` counts from the first edit not sent yet.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
   `mutate()` again. Only the call holding the lock can unlock it.
 

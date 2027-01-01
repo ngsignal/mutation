@@ -80,8 +80,8 @@ A mutation does this in one declaration, and adds a promise, a reset, callbacks 
 npm install @ngsignal/mutation
 ```
 
-Requires Angular 21.2 or later in the 21.x series, or Angular 22. No dependencies, and about 3 kB
-minified and gzipped for `mutation()`, 4 kB for `httpMutation()`.
+Requires Angular 21.2 or later in the 21.x series, or Angular 22. No dependencies, and about 3.5 kB
+minified and gzipped for `mutation()`, 4.3 kB for `httpMutation()`.
 
 ## Three functions, one API
 
@@ -113,20 +113,36 @@ follow the latest call, and every call runs its callbacks:
 
 Choose what overlapping calls do with the `concurrency` option:
 
-| You want to                         | `concurrency`                            |
-| ----------------------------------- | ---------------------------------------- |
-| Send independent writes at once     | `'parallel'` (default)                   |
-| Keep writes in order                | `'queue'`                                |
-| Ignore a double submit              | `'drop'`                                 |
-| Ignore it per row of a list         | `{ mode: 'drop', key: (user) => user.id }` |
-| Autosave the latest version         | `'queue-latest'`                         |
-| Autosave once typing pauses         | `{ mode: 'queue-latest', debounce: 500 }` |
-| The same, at least every 5 s        | `{ mode: 'queue-latest', debounce: 500, maxWait: 5000 }` |
-| Order the writes of several mutations | a shared `mutationQueue()`             |
-| Order them per entity               | `{ queue, key: (doc) => doc.id }`        |
-| Order an autosave with a delete     | `{ mode: 'queue-latest', queue, key: (doc) => doc.id }` |
+| You want to                     | `concurrency`          |
+| ------------------------------- | ---------------------- |
+| Send independent writes at once | `'parallel'` (default) |
+| Keep writes in order            | `'queue'`              |
+| Autosave the latest version     | `'queue-latest'`       |
+| Ignore a double submit          | `'drop'`               |
 
-The [API reference](./docs/API.md#concurrency) details each mode.
+Then adjust it with an object:
+
+| Setting    | With                                    | What it adds                                                                         |
+| ---------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
+| `key`      | `'queue-latest'`, `'drop'` or a `queue` | Each entity on its own: a call only waits for, replaces or is dropped by one of its key |
+| `queue`    | `'queue-latest'`, or no mode            | A `mutationQueue()` shared by several mutations, whose writes then stay in order     |
+| `debounce` | `'queue-latest'`                        | The autosave waits for a pause in typing                                             |
+| `maxWait`  | `'queue-latest'` and a `debounce`       | The most the `debounce` can hold it back                                             |
+
+For example, an autosave per document, and a delete that never overtakes it:
+
+```ts
+private readonly writes = mutationQueue();
+
+readonly save = mutation((doc: Doc, abortSignal) => this.api.save(doc, abortSignal), {
+  concurrency: { mode: 'queue-latest', queue: this.writes, key: (doc) => doc.id, debounce: 500, maxWait: 5000 },
+});
+readonly remove = mutation((id: string, abortSignal) => this.api.remove(id, abortSignal), {
+  concurrency: { queue: this.writes, key: (id) => id },
+});
+```
+
+The [API reference](./docs/API.md#concurrency) details each mode and setting.
 
 ## Optimistic updates
 
@@ -161,6 +177,7 @@ See [the recipe](./docs/RECIPES.md#optimistic-updates), or
 | Requires             | Angular                       | Angular, a `QueryClient`         | Angular, NgRx, RxJS         |
 | Overlapping calls    | Parallel by default           | Parallel by default              | Queued by default           |
 | Order per entity     | A key read from each call     | One `scope` per mutation         | Not built in                |
+| Autosave             | Latest version only, `debounce`, `maxWait` | Not built in        | Not built in                |
 | Aborts the request   | On `reset()` or destroy       | No                               | On destroy, or a newer call with `switchOp` |
 | Optimistic updates   | Declared on the resource      | In the cache with a rollback, or from `variables` | Not built in |
 | Cache, retry, offline | No                           | Yes                              | No                          |

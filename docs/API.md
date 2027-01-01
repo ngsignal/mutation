@@ -41,7 +41,7 @@ argument.
 | `onSuccess?`  | `(output: TOutput, input: TInput, context: MutationCallbackContext) => void`   |
 | `onError?`    | `(error: TError, input: TInput, context: MutationCallbackContext) => void`     |
 | `onSettled?`  | `(output: TOutput \| undefined, error: TError \| undefined, input: TInput, context: MutationCallbackContext) => void` |
-| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'drop', key } \| { mode: 'queue-latest', debounce?, maxWait?, key?, queue? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
+| `concurrency?`| A mode, or an object for its settings: see [Concurrency](#concurrency). Default `'parallel'` |
 | `injector?`   | `Injector`: creates the mutation outside an injection context (e.g. factory functions) |
 | `debugName?`  | `string`: names the state signals in Angular DevTools (`'save'` → `save.status`), the HTTP ones included |
 
@@ -152,23 +152,35 @@ a success (check `isSuccess()` instead), and an HTTP 204 gives a `null` value, f
 
 ## Concurrency
 
-What happens to a second call while one is still in flight:
+The mode decides what happens to a second call while one is still in flight:
 
-| `concurrency`   | Second `mutate()`                                                        | Typical use                                  |
-| --------------- | ------------------------------------------------------------------------ | -------------------------------------------- |
-| `'parallel'` (default) | Runs right away, in parallel                                      | Independent writes (adding items to a list)  |
-| `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must leave in order (reordering a list) |
-| `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
-| `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
-| `{ mode: 'queue-latest', debounce, maxWait }` | The same, but the `debounce` holds a save back `maxWait` ms at most (not less than `debounce`, else a `RangeError` on creation), counted from the first edit not sent yet, per key. The call in flight still goes first | Autosave while someone types without a pause |
-| `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
-| `{ mode: 'queue-latest', queue }` | Like `'queue-latest'`, in order with the other writes of that `mutationQueue()`. A save never replaces one made before another mutation's write that it has to wait for | Autosave a document that can be deleted |
-| `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
-| `{ mode: 'drop', key }` | Like `'drop'`, per key: only rejects a call with the same key as one in flight | Delete buttons in a list |
-| a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
-| `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
+| Mode                   | Second `mutate()`                                                   | Typical use                                 |
+| ---------------------- | ------------------------------------------------------------------- | ------------------------------------------- |
+| `'parallel'` (default) | Runs right away, in parallel                                        | Independent writes (adding items to a list) |
+| `'queue'`              | Waits for the previous call, then runs: call order is kept          | Writes that must leave in order (reordering a list) |
+| `'queue-latest'`       | Waits too, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
+| `'drop'`               | Rejected at once (`'Dropped'`), never sent, signals untouched       | Double submit (payment, form)               |
 
-Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
+### Settings
+
+| To                                              | Pass                                                         |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| Order the writes of several mutations           | the same `mutationQueue()` to each, or `{ queue, key }`      |
+| Tune an autosave                                | `{ mode: 'queue-latest', key?, queue?, debounce?, maxWait? }` |
+| Ignore a double submit per row                  | `{ mode: 'drop', key }`                                      |
+
+- **`key`** reads an id from the input. A call only waits for, replaces or is dropped by a call with the
+  same key. On a shared queue, a call without a key waits for every key, and every key waits for it.
+- **`queue`** is a `mutationQueue()`: one call at a time, or one per key, among all the mutations given it.
+  An autosave on it never replaces a save made before another mutation's write that it has to wait for.
+- **`debounce`** holds each call back that many milliseconds after its `mutate()`, replaceable meanwhile.
+- **`maxWait`** bounds the `debounce`, in milliseconds from the first edit not sent yet, per key. The call
+  in flight still goes first.
+
+`debounce` must be between 0 and 2³¹ - 1, and `maxWait` at least the `debounce`: otherwise, creating the
+mutation throws a `RangeError`.
+
+Keys are compared like those of a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.
 
 In every mode, the state signals follow the latest call of the mutation itself. Shared queues work

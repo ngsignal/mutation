@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 
+const DOCS_URL = 'https://github.com/ngsignal/mutation/blob/main/docs';
+
 /**
- * Links to the repository and the npm package, at the top of the menu: under the brand on wider
+ * Links to the repository, the npm package and the docs, at the top of the menu: under the brand on wider
  * screens, inside the collapsed menu on phones, whose top bar has no room left beside the button.
  */
 @Component({
@@ -31,6 +33,14 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
           <span class="visually-hidden">(opens in a new tab)</span>
         </a>
       </li>
+      @for (doc of docs; track doc.url) {
+        <li>
+          <a [href]="doc.url" target="_blank" rel="noopener">
+            {{ doc.label }}
+            <span class="visually-hidden">(opens in a new tab)</span>
+          </a>
+        </li>
+      }
     </ul>
   `,
   styles: `
@@ -92,4 +102,9 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
     }
   `,
 })
-export class RepoLinks {}
+export class RepoLinks {
+  protected readonly docs = [
+    { label: 'API', url: `${DOCS_URL}/API.md` },
+    { label: 'Recipes', url: `${DOCS_URL}/RECIPES.md` },
+  ];
+}

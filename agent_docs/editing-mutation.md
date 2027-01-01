@@ -84,7 +84,9 @@ mode and never unlocks a gate.
   never replaced. The `debounce` timer starts at `mutate()`. A call inherits the `deadline` of the one
   it replaces: `maxWait` counts from the first edit not sent yet.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
-  `mutate()` again. Only the call holding the lock can unlock it.
+  `mutate()` again. Only the call holding the lock can unlock it. With a `key`, one lock per key.
+  A `key` that throws lets the call in: `run()` reads it again, where the error reaches `error()` and
+  `onError`, as in the other keyed modes.
 
 ## Review bar, in order
 

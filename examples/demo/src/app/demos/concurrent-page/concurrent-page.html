@@ -86,6 +86,8 @@
       <dd>Waits, replacing the call already waiting: <a routerLink="/autosave">autosave</a>.</dd>
       <dt><code>'drop'</code></dt>
       <dd>Rejected at once, never sent: <a routerLink="/form-submit">pay</a>.</dd>
+      <dt><code>{{ '{' }} mode: 'drop', key {{ '}' }}</code></dt>
+      <dd>Rejected only if a call with the same key is in flight: the delete buttons above.</dd>
       <dt><code>mutationQueue()</code></dt>
       <dd>
         Waits for the calls of every mutation sharing the queue:

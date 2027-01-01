@@ -161,7 +161,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     if (destroyRef.destroyed) {
       return Promise.reject(neverSentError('Destroyed'));
     }
-    if (!gate.admit()) {
+    if (!untracked(() => gate.admit(input))) {
       return Promise.reject(neverSentError('Dropped'));
     }
     return runCall(input);

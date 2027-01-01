@@ -203,6 +203,22 @@ Pitfalls:
 - **Several tabs or users**: a queue only orders the writes of one tab. Have the server check a
   version, as for [late writes](#late-writes).
 
+### Rejecting duplicate clicks per row
+
+```ts
+readonly remove = mutation((id: string, signal) => this.api.remove(id, signal), {
+  concurrency: { mode: 'drop', key: (id) => id },
+});
+```
+
+Until the delete of a row settles, a second call for it rejects with `'Dropped'` and sends nothing. The
+other rows can be deleted meanwhile. The `key` must always give the same result for an input: it is read
+more than once.
+
+If a button is the only way to call it, disabling the button is enough, and shows which rows are being
+deleted: `[disabled]="remove.pendingInputs().includes(row.id)"`. `status()` and `error()` follow the
+latest call, whatever its row.
+
 ### Late writes
 
 After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be

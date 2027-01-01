@@ -21,12 +21,14 @@ export class AutosaveDemo implements OnInit {
     // Each call carries the whole document, so a replaced call loses nothing. With the key, editing
     // one document never replaces the waiting save of the other.
     // `debounce: 0` is plain 'queue-latest'. The mutation reads it once, when created.
+    // `maxWait`: a save leaves after 3 s even if you never stop typing.
     this.save = mutation<Draft, void>(
       (draft, abortSignal) => this.server.save(draft, abortSignal),
       {
         concurrency: {
           mode: 'queue-latest',
           debounce: this.debounce(),
+          maxWait: 3000,
           key: (draft) => draft.docId,
         },
         injector: this.injector,

@@ -30,8 +30,10 @@ adapter that needs more gets a new hook in `MutationAdapter`, not a wrapper arou
 - **Callbacks and view notifications go through `runCallback()`**: an exception goes to
   `ErrorHandler` (to the console if that throws too), and never changes the outcome nor skips `onSettled`.
 - **A call is told by itself, never by its input**: the views get the `Call` object and its `order`.
-  They hear when it is sent, not when it is queued; when its response lands, before a queue lets the
-  next call leave; and when it is aborted, only if it was sent (`wasSent`).
+  They hear when it is sent, not when it is queued, and when it is aborted, only if it was sent.
+- **A call carries its own dates**, `sentAt` and `landedAt`, on `callClock`, a counter shared by every
+  mutation. They are the only record of where a call stands: `sentAt` also tells whether its write may
+  have left. `landedAt` is set before a queue lets the next call leave.
 
 ## Aborts
 
@@ -76,8 +78,9 @@ mode and never unlocks a gate.
   the next request reads what they stored. A call aborted while waiting leaves at once, one in flight
   only when its write settles. The gate wraps `adapter.run`, so `request()` runs when the call leaves.
 - **`'queue-latest'`** is a queue of its own with `keepsLatest`, which indexes its calls by key
-  (`createLanes()`). A call that has to wait, or with a `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
-  so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`.
+  (`createLanes()`). A call that has to wait, or with a `debounce`, is replaceable until sent. A settled
+  call no longer counts, even while its callbacks run, so the first call they make is the next head,
+  never replaced. The `debounce` timer starts at `mutate()`. A call inherits the `deadline` of the one it replaces: `maxWait` counts from the first edit not sent yet.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
   `mutate()` again. Only the call holding the lock can unlock it. With a `key`, one lock per key, read
   once in `admit()`. If it throws, the call starts then fails, as in the other keyed modes.

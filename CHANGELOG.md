@@ -9,7 +9,10 @@
   [the recipe](./docs/RECIPES.md#ordering-writes-that-touch-several-entities).
 - Feature: `concurrency: { mode: 'drop', key: (user) => user.id }` rejects a double submit per entity,
   e.g. for each row of a list. See [the recipe](./docs/RECIPES.md#rejecting-duplicate-clicks-per-row).
-- Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
+- Feature: `concurrency: { mode: 'queue-latest', debounce: 500, maxWait: 5000 }` saves at least every
+  5 seconds while someone types without a pause. With a `debounce` alone, nothing is sent until they
+  do. See [Autosaving](./docs/RECIPES.md#autosaving).
+- Performance: `'queue-latest'` looks up the waiting autosave by key without scanning other documents.
 
 ## 0.15.1
 

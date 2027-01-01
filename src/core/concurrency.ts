@@ -75,15 +75,20 @@ const MAX_TIMER_DELAY = 2 ** 31 - 1;
 /** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key, unless it shares one. */
 function createQueueLatestGate<TInput>({
   debounce = 0,
+  maxWait = Infinity,
   key = noKey,
   queue: shared,
-}: Pick<QueueLatestConcurrency, 'debounce' | 'queue'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
+}: Pick<QueueLatestConcurrency, 'debounce' | 'maxWait' | 'queue'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
+  // Below `debounce`, it would silently shorten every pause.
+  if (!(maxWait >= debounce)) {
+    throw new RangeError(`maxWait must be at least the debounce (${debounce}), got ${maxWait}`);
+  }
   const queue = shared ? writeQueueOf(shared) : createWriteQueue();
-  const settings = { debounce, keepsLatest: !shared, sharedOwner: shared ? Symbol() : undefined };
+  const settings = { debounce, maxWait, keepsLatest: !shared, sharedOwner: shared ? Symbol() : undefined };
   return {
     admit: (input) => ({ input }),
     run: (task, call) => queue.run(key(call.input), task, call, settings),

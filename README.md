@@ -121,6 +121,7 @@ Choose what overlapping calls do with the `concurrency` option:
 | Ignore it per row of a list         | `{ mode: 'drop', key: (user) => user.id }` |
 | Autosave the latest version         | `'queue-latest'`                         |
 | Autosave once typing pauses         | `{ mode: 'queue-latest', debounce: 500 }` |
+| The same, at least every 5 s        | `{ mode: 'queue-latest', debounce: 500, maxWait: 5000 }` |
 | Order the writes of several mutations, autosaves included | a shared `mutationQueue()`             |
 | Order them per entity               | `{ queue, key: (doc) => doc.id }`        |
 

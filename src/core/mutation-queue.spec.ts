@@ -12,7 +12,7 @@ import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, 
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
-import type { QueueLatestConcurrency } from './mutation.types';
+import type { MutationOptions, QueueLatestConcurrency } from './mutation.types';
 
 let httpTesting: HttpTestingController;
 
@@ -522,6 +522,36 @@ describe('mutationQueue() with a key', () => {
       // @ts-expect-error a key is a string or a number
       concurrency: { queue, key: (draft) => draft },
     });
+  });
+
+  it('refuses a setting it would ignore', () => {
+    const queue = mutationQueue();
+    const key = (draft: Draft) => draft.docId;
+    const mutationFn = () => Promise.resolve('ok');
+
+    // @ts-expect-error a debounce needs `mode: 'queue-latest'`: every keystroke would be sent
+    createMutation<Draft, string>({ mutationFn, concurrency: { queue, key, debounce: 500 } });
+    // @ts-expect-error so does a maxWait
+    createMutation<Draft, string>({ mutationFn, concurrency: { queue, key, maxWait: 5000 } });
+    // @ts-expect-error 'drop' has no queue
+    createMutation<Draft, string>({ mutationFn, concurrency: { mode: 'drop', queue, key } });
+    expectTypeOf({ queue, key }).toExtend<MutationOptions<Draft, string>['concurrency']>();
+  });
+
+  it('keeps every call when its mode is undefined, e.g. from a condition', async () => {
+    const writes = manualWrites();
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { mode: undefined, queue: mutationQueue(), key: () => 'A' },
+    });
+
+    const calls = ['first', 'second', 'third'].map((input) => save.mutate(input));
+    for (const input of ['first', 'second', 'third']) {
+      await nextTask();
+      writes.resolve(input);
+    }
+
+    expect(await Promise.all(calls)).toEqual(['first-done', 'second-done', 'third-done']);
   });
 });
 

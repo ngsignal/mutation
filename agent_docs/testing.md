@@ -49,4 +49,17 @@ When touching the lifecycle, cover it explicitly:
 - the promise returned by `mutate()`: it rejects for awaiting callers, and produces no
   unhandled rejection when ignored.
 
+## Comparing with another version
+
+Coverage tells that a line ran, not that callers see what they saw before. `npm run test:compare` plays
+the same random scenarios on `src/` and on `origin/main`, and fails with the shortest one they disagree
+on. Run it for any change to `src/core/`, refactorings above all. About a minute; `RUNS=50000` looks
+further.
+
+- A difference is either a regression or the point of the PR: then say so in its description.
+- It only uses the public API, so a refactoring never has to touch it. It compares the order of calls only
+  where the library promises one.
+- It can't play what the other version doesn't have: a new option needs its own property-based spec. Once
+  merged, add it to the modes of `compare/concurrency.spec.ts`, which then fail against older versions.
+
 ESLint enforces the spec rules (no `.skip` / `.only`, every test asserts).

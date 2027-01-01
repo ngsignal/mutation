@@ -9,7 +9,7 @@ Goal: maintainable code with the right abstractions, without changing behavior (
 
 ## 1. How to work
 
-1. Read all the code involved, plus CLAUDE.md, CONTRIBUTING.md and the docs they point to: their conventions, scope and non-goals come first.
+1. Read all the code involved, plus AGENTS.md, CONTRIBUTING.md and the docs they point to: their conventions, scope and non-goals come first.
 2. Run the tests and the typecheck to know the starting point.
 3. Find the smells (section 3) and the principles being broken (section 2), then pick the technique (section 4). Name them in the review.
 4. Separate what was verified (run, reproduced) from what was only read. Reproduce a bug on the main branch before reporting it; check that a behavior isn't intended (tests, docs) before calling it a bug.

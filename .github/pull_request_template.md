@@ -29,7 +29,9 @@ Closes #
 <!-- Delete this section if the PR adds no feature. -->
 
 - **API:** the new option, function or type, with a short usage snippet.
-- **Why in the library:** why it can't be a recipe in `docs/RECIPES.md`.
+- **Need:** what an app is stuck on, and what happens on `main` today (reproduced, not guessed).
+- **Why in the library:** what an app can already write, and where it falls short of a recipe.
+- **Cost:** lines added to `src/`, specs excluded.
 
 ## Breaking change
 

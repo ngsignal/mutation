@@ -94,6 +94,7 @@ mode and never unlocks a gate.
    no call left in the tracker without `finish()` or `abortAll()`.
 2. **Types**: `strict`; keep guarantees at the type level (`snapshot` narrowing,
    `hasValue()` predicate). No new `any`: prefer a generic (`TError`) or `unknown`.
-3. **Bundle cost**: zero dependencies, tree-shakeable, no module-level state. A feature
-   that substantially grows the file probably belongs in `docs/RECIPES.md`.
+3. **Bundle cost**: zero dependencies, tree-shakeable. No module-level state but `callClock`, a
+   counter without user data, and the registries created on first use. A feature that substantially
+   grows the file probably belongs in `docs/RECIPES.md`.
 4. **API surface**: every option is permanent in a pre-1.0 package.

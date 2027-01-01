@@ -76,6 +76,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:rxjs6": "vitest run --config vitest.rxjs6.config.ts",
+    "test:compare": "node scripts/compare.mjs",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.spec.json",
     "check:exports": "publint && attw --pack . --profile esm-only"

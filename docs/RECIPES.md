@@ -211,9 +211,9 @@ readonly remove = mutation((id: string, signal) => this.api.remove(id, signal), 
 });
 ```
 
-A second click on the same row rejects with `Dropped`. Other rows stay usable. The key runs once
-before admission. If it throws, the promise rejects and the mutation stays untouched. Keep it pure.
-The signals still reflect the latest admitted call across all rows.
+Until the delete of a row settles, a second click on it rejects with `'Dropped'` and sends nothing. The
+other rows can be deleted meanwhile. To show which rows are being deleted, read `pendingInputs()`: `status()` and `error()` follow
+the latest call, whatever its row.
 
 ### Ordering writes that touch several entities
 
@@ -223,16 +223,15 @@ readonly move = mutation((move: Move, signal) => this.api.move(move, signal), {
 });
 ```
 
-A move from A to B waits for earlier writes on either list. A later move from B to C waits its
-turn and reserves C too. D to E can run at once. The queue checks all keys together, so opposite
-moves cannot hold one key each while waiting for the other. The server still owns the transaction.
-
-Return a nonempty array of strings or numbers. The queue copies it once, ignores duplicates and
-rejects an empty array with `RangeError`. A waiting call releases all reservations on reset.
+A move from A to B waits for the earlier writes on both lists, and the later ones on A or B wait for it.
+Moves between other lists leave at once. Two opposite moves never block each other: a call only waits for
+those made before it. The queue only orders the requests: the server still has to apply the move in one
+transaction.
 
 ### Combining patches
 
-One field changes at a time. Preserve earlier fields and let the latest value of each field win.
+When each call carries only the fields that changed, `'queue-latest'` would lose those of the call it
+replaces. `'coalesce'` merges them:
 
 ```ts
 type Patch = { id: string; name?: string; city?: string };
@@ -247,9 +246,9 @@ readonly edit = mutation((patch: Patch, signal) => this.api.patch(patch, signal)
 });
 ```
 
-Editing the name then the city within 300 ms sends one PATCH. Ignore `Replaced` for the
-first call, since the combined request still carries its fields. This shallow merge fits
-independent fields. Keep ordered commands and writes that each need a response in a FIFO queue.
+Editing the name then the city within 300 ms sends one `PATCH` with both. The first call rejects with
+`'Replaced'`: ignore it, its fields are in the second one. Use a plain `'queue'` when each write needs its
+own response, or when their order matters, e.g. two moves in a list.
 
 ### Late writes
 
@@ -316,11 +315,9 @@ readonly save = httpMutation<Doc, Doc>(
   more recent state.
 - Give a `key` to a mutation that saves several documents, or saving one replaces the waiting save of
   another, never sent.
-- To order a delete with waiting saves, give both mutations the same `queue` and key by document.
-  Use `{ mode: 'queue-latest', queue, key: (doc) => doc.id }` for saves and
-  `{ queue, key: (id) => id }` for deletes. A save after a queued delete never replaces a save
-  before it. It still runs after the delete, so stop accepting edits to a deleted document.
-  Without a key, a shared save waits for every key and blocks later writes until it finishes.
+- **Deletes**: to order them with the saves, share a queue: `{ mode: 'queue-latest', queue, key: (doc) => doc.id }`
+  for the saves, `{ queue, key: (id) => id }` for the deletes. A save made after a delete still runs
+  after it: stop accepting edits once the document is deleted.
 - A save that timed out can still land after the next one: see [late writes](#late-writes).
 
 While nothing is in flight, each call is sent at once: someone typing slowly sends one save per

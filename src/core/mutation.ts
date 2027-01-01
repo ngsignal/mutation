@@ -10,7 +10,7 @@ import {
 import { markMaybeSent, neverSentError, wasNeverSent } from './abort-error.js';
 import { openCallChannel, type Outcome } from './call-listeners.js';
 import { createCallTracker, type Call } from './call-tracker.js';
-import { createConcurrencyGate } from './concurrency.js';
+import { createConcurrencyGate, type Admission } from './concurrency.js';
 import { resolveInjector } from './injector.js';
 import {
   noExtraContext,
@@ -164,8 +164,17 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     return runCall(input);
   }
 
+  /** A `key` or a `merge` that throws fails the call once started, so that `error()` and `onError` show it. */
+  function admit(input: TInput): { admission: Admission<TInput> | false; failure?: { error: unknown } } {
+    try {
+      return { admission: gate.admit(input) };
+    } catch (error) {
+      return { admission: { input }, failure: { error } };
+    }
+  }
+
   async function runCall(submitted: TInput): Promise<TOutput> {
-    const admission = untracked(() => gate.admit(submitted));
+    const { admission, failure } = untracked(() => admit(submitted));
     if (!admission) throw neverSentError('Dropped');
     const { input, key } = admission;
     // Before the call is tracked: nothing between `calls.start()` and the `try` can throw.
@@ -178,6 +187,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     let mutationFnStarted = false;
     let result: TOutput;
     try {
+      if (failure) throw failure.error;
       // Untracked: the gate may write `pendingInputs()` ('queue-latest'), then runs `mutationFn`.
       const task = untracked(() =>
         gate.run(() => {

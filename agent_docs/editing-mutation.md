@@ -75,11 +75,14 @@ mode and never unlocks a gate.
   A call leaves the list once the write has settled and `call.finished` resolved, after the callbacks:
   the next request reads what they stored. A call aborted while waiting leaves at once, one in flight
   only when its write settles. The gate wraps `adapter.run`, so `request()` runs when the call leaves.
-- **`'queue-latest'`** is a queue of its own with `keepsLatest`. A call that has to wait, or with a
-  `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
+- **`'queue-latest'`** is a queue of its own with `keepsLatest`, which indexes its calls by key
+  (`createLanes()`). A call that has to wait, or with a `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
   so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`.
+- **`'coalesce'`** (`createCoalesceGate`) is `'queue-latest'` with `replacesHead`: `admit()` merges the
+  input before the call is tracked, so the signals, the views and the request all see the merged one.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
-  `mutate()` again. Only the call holding the lock can unlock it.
+  `mutate()` again. Only the call holding the lock can unlock it. With a `key`, one lock per key, read
+  once in `admit()`. If it throws, the call starts then fails, as in the other keyed modes.
 
 ## Review bar, in order
 

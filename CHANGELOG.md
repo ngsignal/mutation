@@ -2,10 +2,15 @@
 
 ## Unreleased
 
-- Feature: Combine pending partial writes per key with `{ mode: 'coalesce', merge }`.
-- Feature: Share a `mutationQueue()` with `queue-latest` to order autosaves and deletes.
-- Feature: Use `{ queue, keys }` to order writes that touch several entities together.
-- Feature: Use `{ mode: 'drop', key }` to reject a double submit per entity.
+- Feature: `concurrency: { mode: 'coalesce', merge }` combines the partial writes not sent yet into one
+  `PATCH`, where `'queue-latest'` would lose fields. See [the recipe](./docs/RECIPES.md#combining-patches).
+- Feature: `concurrency: { mode: 'queue-latest', queue }` orders autosaves with the other writes of a
+  `mutationQueue()`, e.g. a delete. See [Autosaving](./docs/RECIPES.md#autosaving).
+- Feature: `concurrency: { queue, keys: (move) => [move.from, move.to] }` orders a write that touches
+  several entities with the other writes of each one. See
+  [the recipe](./docs/RECIPES.md#ordering-writes-that-touch-several-entities).
+- Feature: `concurrency: { mode: 'drop', key: (user) => user.id }` rejects a double submit per entity,
+  e.g. for each row of a list. See [the recipe](./docs/RECIPES.md#rejecting-duplicate-clicks-per-row).
 - Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
 
 ## 0.15.1

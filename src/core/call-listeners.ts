@@ -5,7 +5,20 @@ export interface CallRef {
   readonly input: unknown;
   /** Its rank among the calls of its mutation, in the order they started. */
   readonly order: number;
+  /** When it left, on `callClock`: unset while it waits its turn, and for a ref implemented by hand. */
+  readonly sentAt?: number | undefined;
+  /** When its response landed, on `callClock`, before a queue lets the next call leave. */
+  readonly landedAt?: number | undefined;
 }
+
+// A logical clock, one for every mutation: it tells which of two events came first, not how long ago.
+// A timer wouldn't do: two events of the same task could get the same time.
+let clock = 0;
+
+export const callClock = {
+  now: () => clock,
+  tick: () => ++clock,
+};
 
 /** How a call settled, unless it was aborted. */
 export type Outcome<TOutput, TError> =
@@ -18,8 +31,6 @@ export type SettledCall = { readonly call: CallRef } & Outcome<unknown, unknown>
 export interface CallListener {
   /** The call leaves: its `mutationFn` runs, after its turn in a queue and its debounce. */
   sent(call: CallRef): void;
-  /** The call's response landed, before a queue lets the next call leave. */
-  landed(call: CallRef): void;
   /** The call settled, before its callbacks. */
   settled(settled: SettledCall): void;
   /** The call was aborted by `reset()` or destroy after it left: the server may have applied it. */
@@ -45,7 +56,6 @@ export function openCallChannel(id: object, pendingCalls: () => readonly CallRef
   channelsById.set(id, { listeners, pendingCalls });
   return {
     sent: (call) => tellAll(listeners, (listener) => listener.sent(call)),
-    landed: (call) => tellAll(listeners, (listener) => listener.landed(call)),
     settled: (settled) => tellAll(listeners, (listener) => listener.settled(settled)),
     aborted: (call) => tellAll(listeners, (listener) => listener.aborted(call)),
   };

@@ -9,7 +9,6 @@ const FAILED = { call: { input: 'failed', order: 2 }, ok: false as const, error:
 function listener() {
   return {
     sent: vi.fn<(call: CallRef) => void>(),
-    landed: vi.fn<(call: CallRef) => void>(),
     settled: vi.fn<(settled: SettledCall) => void>(),
     aborted: vi.fn<(call: CallRef) => void>(),
   };
@@ -45,7 +44,7 @@ describe('call listeners', () => {
     expect(pendingCallsOf(signal(['by hand']))).toEqual([{ input: 'by hand', order: 0 }]);
   });
 
-  it('tells every listener of the id that a call left, landed, then settled', () => {
+  it('tells every listener of the id that a call left, then settled', () => {
     const { id, channel } = openChannel();
     const first = listener();
     const second = listener();
@@ -53,7 +52,6 @@ describe('call listeners', () => {
     onMutationCalls(id, second);
 
     channel.sent(SENT);
-    channel.landed(SENT);
     channel.settled(CALL);
 
     channel.aborted(ABORTED);
@@ -61,7 +59,6 @@ describe('call listeners', () => {
     for (const each of [first, second]) {
       expect(each.aborted).toHaveBeenCalledWith(ABORTED);
       expect(each.sent).toHaveBeenCalledWith(SENT);
-      expect(each.landed).toHaveBeenCalledWith(SENT);
       expect(each.settled).toHaveBeenCalledWith(CALL);
     }
   });

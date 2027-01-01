@@ -122,3 +122,10 @@ test('Leaving a page: the guard asks while a save is pending', async ({ page }) 
 
   await expect(page).toHaveURL('/leaving-a-page');
 });
+
+test('a swap waits for the save on either document', async ({ page }) => {
+  await open(page, '/save-per-document');
+  await page.getByRole('button', { name: 'Save A' }).click();
+  await page.getByRole('button', { name: 'Swap A and B' }).click();
+  await expect(page.getByText('A: draft · B: edit 1')).toBeVisible();
+});

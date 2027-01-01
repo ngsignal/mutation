@@ -66,7 +66,7 @@ export function writeQueueOf(queue: MutationQueue): WriteQueue {
 }
 
 /**
- * The rule of a queue: a call waits for those ahead with its key. A call without a key (`undefined`)
+ * The rule of a queue: a call waits for every earlier call sharing any of its keys. A call without a key (`undefined`)
  * is a barrier: it waits for every call ahead, and every call behind waits for it.
  */
 export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
@@ -74,6 +74,15 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
   const keysAhead = new Set<unknown>();
   for (const turn of turns) {
     const isBarrier = turn.key === undefined;
+    if (Array.isArray(turn.key)) {
+      // Check before reserving so duplicate keys never make a call wait for itself.
+      // Even a blocked call reserves all its keys against later calls. Every edge points backwards.
+      if (turn.phase === 'waiting' && !turn.key.some((key: unknown) => keysAhead.has(key))) {
+        sendable.push(turn);
+      }
+      for (const key of turn.key) keysAhead.add(key);
+      continue;
+    }
     const isBlocked = isBarrier ? keysAhead.size > 0 : keysAhead.has(turn.key);
     if (turn.phase === 'waiting' && !isBlocked) {
       sendable.push(turn);

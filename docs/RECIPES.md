@@ -215,6 +215,21 @@ A second click on the same row rejects with `Dropped`. Other rows stay usable. T
 before admission. If it throws, the promise rejects and the mutation stays untouched. Keep it pure.
 The signals still reflect the latest admitted call across all rows.
 
+### Ordering writes that touch several entities
+
+```ts
+readonly move = mutation((move: Move, signal) => this.api.move(move, signal), {
+  concurrency: { queue: this.writes, keys: (move) => [move.from, move.to] },
+});
+```
+
+A move from A to B waits for earlier writes on either list. A later move from B to C waits its
+turn and reserves C too. D to E can run at once. The queue checks all keys together, so opposite
+moves cannot hold one key each while waiting for the other. The server still owns the transaction.
+
+Return a nonempty array of strings or numbers. The queue copies it once, ignores duplicates and
+rejects an empty array with `RangeError`. A waiting call releases all reservations on reset.
+
 ### Late writes
 
 After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be

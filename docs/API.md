@@ -165,6 +165,7 @@ What happens to a second call while one is still in flight:
 | a `mutationQueue()` | Waits for the previous call of every mutation given the same queue   | Different writes to the same data (rename, then delete) |
 | `{ queue, key }` | Waits for the previous call with the same key; other keys run at once. A call on the same queue without a key waits for every key | Order per entity (autosave of several documents) |
 | `{ mode: 'drop', key }` | Rejects a duplicate in flight for that key. Other keys run at once. | Delete buttons in a list |
+| `{ queue, keys }` | Waits for every earlier call with any key in common. A call without a key remains a barrier. | Move a card between lists |
 
 Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.

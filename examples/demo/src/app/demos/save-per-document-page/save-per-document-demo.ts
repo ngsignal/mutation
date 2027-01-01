@@ -24,6 +24,11 @@ export class SavePerDocumentDemo {
   // #endregion
 
   // #region code
+  protected readonly swap = mutation<void, void>(
+    (_, signal) => this.server.swap(signal),
+    { concurrency: { queue: this.documentWrites, keys: () => ['A', 'B'] } },
+  );
+
   // No key: waits for the saves of every document, and the saves made after it wait for it.
   protected readonly removeAll = mutation<void, void, Error>(
     (_input, abortSignal) => this.server.removeAll(abortSignal),

@@ -225,6 +225,12 @@ export function createFakeDocumentServer() {
         documents.update((current) => ({ ...current, [docId]: content }));
       }),
 
+    swap: (abortSignal: AbortSignal): Promise<void> =>
+      requests.track('POST /docs/swap', abortSignal, async () => {
+        await delay(undefined, 300, abortSignal);
+        documents.update(({ A, B }) => ({ A: B, B: A }));
+      }),
+
     removeAll: (abortSignal: AbortSignal): Promise<void> =>
       requests.track('DELETE /docs', abortSignal, async () => {
         await delay(undefined, 300, abortSignal);

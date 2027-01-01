@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Feature: Use `{ queue, keys }` to order writes that touch several entities together.
 - Feature: Use `{ mode: 'drop', key }` to reject a double submit per entity.
 - Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
 - Fix: `predictedResource()` reloads for a write still in flight when a load starts, e.g. after a filter changes, instead of writing its response: a slow one could replace a newer value, already loaded.

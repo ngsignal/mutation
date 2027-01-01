@@ -30,6 +30,14 @@ export function createConcurrencyGate<TInput>(
         if (concurrency.mode === 'drop') return createDropGate(concurrency.key);
         return createQueueLatestGate(concurrency.debounce, concurrency.key);
       }
+      if ('keys' in concurrency && concurrency.keys) {
+        const { queue, keys } = concurrency;
+        return createQueueGate(writeQueueOf(queue), (input) => {
+          const selected = [...keys(input)];
+          if (!selected.length) throw new RangeError('A queued write needs at least one key');
+          return selected;
+        });
+      }
       return 'key' in concurrency
         ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
         : createQueueGate(writeQueueOf(concurrency), noKey);

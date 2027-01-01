@@ -16,6 +16,7 @@ export interface MutationQueue {
 /** `concurrency` option that queues the calls per key: calls with different keys run at once. */
 export interface KeyedMutationQueue<TInput> {
   readonly queue: MutationQueue;
+  readonly keys?: never;
   /** The key of a call, e.g. the id of the entity it writes. */
   readonly key: (input: TInput) => string | number;
 }
@@ -98,7 +99,9 @@ export interface MutationOptions<
     | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
     | QueueLatestConcurrency<TInput>
     | MutationQueue
-    | KeyedMutationQueue<TInput>;
+    | KeyedMutationQueue<TInput>
+    /** Reserve all listed keys together in submission order. Return at least one key. */
+    | { readonly queue: MutationQueue; readonly keys: (input: TInput) => readonly (string | number)[]; readonly key?: never };
   /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */
   injector?: Injector;
   /** Names the state signals in Angular DevTools: `'save'` gives `save.status`, `save.value`, … */

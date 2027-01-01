@@ -564,3 +564,72 @@ describe('mutationQueue() properties', () => {
     );
   });
 });
+
+describe('writes touching several keys', () => {
+  it('reserves overlapping keys in FIFO order and lets disjoint writes through', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const move = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { queue, keys: (pair) => [...pair] },
+    });
+    const edit = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { queue, key: (id) => id },
+    });
+    const all = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    const calls = [move.mutate('AB'), move.mutate('BC'), edit.mutate('C'), move.mutate('BA'),
+      move.mutate('DD'), all.mutate('*'), move.mutate('EF')];
+    await nextTask();
+    expect(writes.started).toEqual(['AB', 'DD']);
+    writes.resolve('DD');
+    writes.reject('AB');
+    await nextTask();
+    expect(writes.started).toEqual(['AB', 'DD', 'BC']);
+    writes.resolve('BC');
+    await nextTask();
+    expect(writes.started.slice(3)).toEqual(['C', 'BA']);
+    writes.resolve('C');
+    writes.resolve('BA');
+    await nextTask();
+    expect(writes.started.at(-1)).toBe('*');
+    writes.resolve('*');
+    await nextTask();
+    writes.resolve('EF');
+    await Promise.allSettled(calls);
+    expect(writeQueueOf(queue).turns.size).toBe(0);
+  });
+
+  it('snapshots the keys once and frees all reservations on queued reset', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const keys = ['A', 'B'];
+    const move = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, keys: () => keys } });
+    const edit = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, key: (id) => id } });
+    const first = edit.mutate('A');
+    const blocked = move.mutate('move');
+    keys.length = 0;
+    const second = edit.mutate('B');
+    await nextTask();
+    expect(writes.started).toEqual(['A']);
+    move.reset();
+    await expect(blocked).rejects.toMatchObject({ message: 'NotStarted' });
+    await nextTask();
+    expect(writes.started).toEqual(['A', 'B']);
+    writes.resolve('B');
+    writes.resolve('A');
+    await Promise.all([first, second]);
+    await expect(move.mutate('empty')).rejects.toThrow(RangeError);
+    expect(move.isPending()).toBe(false);
+  });
+
+  it('matches a pairwise conflict check for arbitrary key sets', async () => {
+    await fc.assert(fc.property(fc.array(fc.array(fc.integer({ min: 0, max: 5 }), { minLength: 1 })), (sets) => {
+      const turns = sets.map((key) => ({ key, phase: 'waiting' as const }));
+      const expected = turns.filter(({ key }, i) =>
+        !sets.slice(0, i).some((ahead) => ahead.some((id) => key.includes(id))),
+      );
+      expect(sendableTurns(turns)).toEqual(expected);
+    }));
+  });
+});

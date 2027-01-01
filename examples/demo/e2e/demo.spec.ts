@@ -71,6 +71,17 @@ test('Autosave: the versions typed during a save are skipped', async ({ page }) 
   await expect(page.getByText(/PUT .*"hello" done/)).toBeVisible();
 });
 
+test('Autosave: maxWait saves while the typing never pauses', async ({ page }) => {
+  await open(page, '/autosave');
+  await page.getByLabel('Debounce').selectOption('1000');
+  await page
+    .getByRole('textbox', { name: 'Doc A' })
+    .pressSequentially('abcdefghijklmnopqrst', { delay: 200 });
+
+  // Less than the debounce: without maxWait, the first save would still be waiting for its pause.
+  await expect(page.getByText(/PUT .* received/).first()).toBeVisible({ timeout: 500 });
+});
+
 test('Autosave: editing a document keeps the waiting save of the other', async ({ page }) => {
   await open(page, '/autosave');
   await page.getByRole('textbox', { name: 'Doc A' }).pressSequentially('hi', { delay: 30 });

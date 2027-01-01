@@ -109,10 +109,10 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
    * or destroy commits nothing: the caller asked to forget it. If it was sent, a view still hears
    * of it, since the server may have applied it.
    */
-  function commit(call: Call<TInput>, outcome: Outcome<TOutput, TError>, { extra, wasSent }: { extra: TExtra; wasSent: boolean }): void {
+  function commit(call: Call<TInput>, outcome: Outcome<TOutput, TError>, extra: TExtra): void {
     call.finish(() => {
       if (call.abortSignal.aborted) {
-        if (wasSent) {
+        if (call.sentAt !== undefined) {
           runCallback(() => views.aborted(call));
         }
         return;
@@ -184,38 +184,36 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
       return calls.start(input);
     });
 
-    let mutationFnStarted = false;
     let result: TOutput;
     try {
       if (failure) throw failure.error;
       // Untracked: the gate may write `pendingInputs()` ('queue-latest'), then runs `mutationFn`.
       const task = untracked(() =>
         gate.run(() => {
-          mutationFnStarted = true;
+          call.markSent();
           runCallback(() => views.sent(call));
           const response = adapter.run(input, { abortSignal: call.abortSignal, context: extra });
-          // A side branch, subscribed before the gate: told before a queue lets the next call leave,
+          // A side branch, subscribed before the gate: dated before a queue lets the next call leave,
           // with no extra tick on the call itself.
-          const landed = () => runCallback(() => views.landed(call));
-          void Promise.resolve(response).then(landed, landed);
+          void Promise.resolve(response).then(call.markLanded, call.markLanded);
           return response;
         }, call, key),
       );
       // Aborted before it ran: never sent, with the gate's reason if it gave one ('Replaced').
       const abortReason = () => {
         const reason: unknown = call.abortSignal.reason;
-        return mutationFnStarted || wasNeverSent(reason) ? reason : neverSentError('NotStarted');
+        return call.sentAt !== undefined || wasNeverSent(reason) ? reason : neverSentError('NotStarted');
       };
       result = await rejectOnAbort(task, call.abortSignal, abortReason);
     } catch (err) {
-      if (mutationFnStarted) {
+      if (call.sentAt !== undefined) {
         markMaybeSent(err);
       }
-      commit(call, { ok: false, error: err as TError }, { extra, wasSent: mutationFnStarted });
+      commit(call, { ok: false, error: err as TError }, extra);
       throw err;
     }
     // Out of the `try`: nothing after a successful write can turn it into an error.
-    commit(call, { ok: true, output: result }, { extra, wasSent: true });
+    commit(call, { ok: true, output: result }, extra);
     return result;
   }
 

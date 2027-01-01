@@ -18,10 +18,12 @@ export interface Turn {
 }
 
 interface QueueSettings {
-  /** How long a call waits after `mutate()`, even with nothing ahead. */
-  readonly debounce: number;
+  /** How long a replaceable call waits after `mutate()`, even with nothing ahead. */
+  readonly debounce?: number | undefined;
+  /** The most the `debounce` can hold a call back, counted from the first of those it replaced. */
+  readonly maxWait?: number | undefined;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
-  readonly keepsLatest: boolean;
+  readonly keepsLatest?: boolean;
   /** With `keepsLatest`: even a call with nothing ahead is replaceable until it is sent. */
   readonly replacesHead?: boolean;
   /** Instead of `keepsLatest` on a shared queue: the mutation, which only replaces its own calls. */
@@ -102,19 +104,43 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
   readonly call: QueuedCall;
-  /** The `sharedOwner` whose next call replaces this one, if nothing came in between. */
-  readonly replaceableBy: symbol | undefined;
+  /** For a `'queue-latest'` call on a shared queue. */
+  readonly sharedSave: SharedSave | undefined;
   send(): void;
+}
+
+interface SharedSave extends Timing {
+  /** The mutation whose next call replaces this one, if nothing came in between. */
+  readonly replaceableBy: symbol | undefined;
+}
+
+interface Delays {
+  readonly debounce: number;
+  readonly maxWait: number;
+}
+
+interface Timing {
+  /** When the `debounce` ends at the latest, on `performance.now()`. A call that replaces this one keeps it. */
+  readonly deadline: number;
+  /** How long the call waits before it can take its turn. */
+  readonly delay: number;
+}
+
+function timingOf({ debounce, maxWait }: Delays, replaced: Timing | undefined): Timing {
+  const now = performance.now();
+  const deadline = replaced?.deadline ?? now + maxWait;
+  return { deadline, delay: Math.min(debounce, deadline - now) };
 }
 
 /** The calls of one key that have not settled, and the one a newer call would replace. */
 interface Lane {
   unsettled: number;
-  replaceable: QueuedCall | undefined;
+  replaceable: LanePlace | undefined;
 }
 
 /** What a call holds in its lane. */
-interface LanePlace {
+interface LanePlace extends Timing {
+  readonly call: QueuedCall;
   /** The write left: nothing can replace the call any more. */
   markSent(): void;
   /** The write settled, or the call was aborted before it left. */
@@ -135,35 +161,37 @@ function createLanes() {
   }
 
   return {
-    replaceable: (key: unknown) => lanes.get(key)?.replaceable,
+    replaceable: (key: unknown) => lanes.get(key)?.replaceable?.call,
     /**
-     * Takes a place for `call`. Replaceable if `canBeReplaced`, or if it has to wait for another one: it
-     * then replaces the call of its key that already was.
+     * Takes a place for `call`. If it has to wait, or with `replacesHead`, it replaces the call of its
+     * key already replaceable, and the next one will replace it.
      */
-    enter(key: unknown, call: QueuedCall, canBeReplaced: boolean): LanePlace {
+    enter(key: unknown, call: QueuedCall, { replacesHead, ...delays }: Delays & { readonly replacesHead: boolean }): LanePlace {
       const lane = laneOf(key);
-      const isReplaceable = canBeReplaced || lane.unsettled > 0;
-      lane.unsettled++;
-      if (isReplaceable) {
-        const replaced = lane.replaceable;
-        lane.replaceable = call;
-        replaced?.abort(neverSentError('Replaced'));
-      }
-      const markSent = () => {
-        if (lane.replaceable === call) {
-          lane.replaceable = undefined;
-        }
-      };
-      return {
-        markSent,
+      const isReplaceable = replacesHead || delays.debounce > 0 || lane.unsettled > 0;
+      const replaced = isReplaceable ? lane.replaceable : undefined;
+      const place: LanePlace = {
+        call,
+        ...timingOf(delays, replaced),
+        markSent() {
+          if (lane.replaceable === place) {
+            lane.replaceable = undefined;
+          }
+        },
         leave() {
-          markSent();
+          place.markSent();
           lane.unsettled--;
           if (lane.unsettled === 0) {
             lanes.delete(key);
           }
         },
       };
+      lane.unsettled++;
+      if (isReplaceable) {
+        lane.replaceable = place;
+      }
+      replaced?.call.abort(neverSentError('Replaced'));
+      return place;
     },
   };
 }
@@ -174,8 +202,6 @@ function lastTurnAhead(turns: Iterable<QueuedTurn>, key: unknown): QueuedTurn | 
     turn.phase !== 'settled' && (key === undefined || turn.key === undefined || keysOf(turn).includes(key));
   return Array.from(turns).filter(isAhead).at(-1);
 }
-
-const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
 
 export function createWriteQueue(): WriteQueue {
   const turns = new Set<QueuedTurn>();
@@ -205,63 +231,73 @@ export function createWriteQueue(): WriteQueue {
 
   /**
    * Replaces the last call ahead if `owner` made it. Never an earlier one: the new save would take its
-   * place, ahead of the write in between, e.g. a delete. Returns `owner` if the new call is replaceable.
+   * place, ahead of the write in between, e.g. a delete.
    */
-  function replaceOwnTurn(key: unknown, owner: symbol, debounce: number): symbol | undefined {
+  function enterShared(key: unknown, owner: symbol, delays: Delays): SharedSave {
     const ahead = lastTurnAhead(turns, key);
-    if (ahead?.replaceableBy === owner && ahead.phase !== 'sent') {
-      ahead.call.abort(neverSentError('Replaced'));
-    }
-    return ahead || debounce > 0 ? owner : undefined;
+    const replaced = ahead?.sharedSave?.replaceableBy === owner && ahead.phase !== 'sent' ? ahead : undefined;
+    replaced?.call.abort(neverSentError('Replaced'));
+    const hasToWait = delays.debounce > 0 || ahead !== undefined;
+    return { ...timingOf(delays, replaced?.sharedSave), replaceableBy: hasToWait ? owner : undefined };
+  }
+
+  /** Runs `task` when its turn comes, once its delay has passed. */
+  function takeTurn<T>(
+    task: () => Promise<T>,
+    { key, call, place, sharedSave }: Pick<QueuedTurn, 'key' | 'call' | 'sharedSave'> & { readonly place: LanePlace | undefined },
+  ): Promise<T> {
+    const { abortSignal, finished } = call;
+    const delay = (place ?? sharedSave)?.delay ?? 0;
+    return new Promise<T>((resolve, reject) => {
+      const turn: QueuedTurn = {
+        key,
+        call,
+        sharedSave,
+        phase: delay > 0 ? 'delayed' : 'waiting',
+        send() {
+          turn.phase = 'sent';
+          place?.markSent();
+          abortSignal.removeEventListener('abort', cancel);
+          const response = callAsPromise(task);
+          const onSettled = () => {
+            turn.phase = 'settled';
+            place?.leave();
+            // An aborted call finishes at once, but its write may still be on its way: wait for both.
+            void finished.then(() => leave(turn));
+          };
+          response.then(onSettled, onSettled);
+          resolve(response);
+        },
+      };
+      const elapsed = () => {
+        turn.phase = 'waiting';
+        scheduleSend();
+      };
+      const timer = delay > 0 ? setTimeout(elapsed, delay) : undefined;
+      function cancel(): void {
+        clearTimeout(timer);
+        place?.leave();
+        leave(turn);
+        reject(abortSignal.reason);
+      }
+      abortSignal.addEventListener('abort', cancel, { once: true });
+      turns.add(turn);
+      scheduleSend();
+    });
   }
 
   return {
     turns,
     replaceable: lanes.replaceable,
-    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, replacesHead = false, sharedOwner }: QueueSettings = IN_ORDER): Promise<T> {
-      const { abortSignal, finished } = call;
+    run(key, task, call, { debounce = 0, maxWait = Infinity, keepsLatest = false, replacesHead = false, sharedOwner } = {}) {
       // `key()` may have reset the mutation.
-      if (abortSignal.aborted) {
-        return Promise.reject(abortSignal.reason);
+      if (call.abortSignal.aborted) {
+        return Promise.reject(call.abortSignal.reason);
       }
-      const place = keepsLatest ? lanes.enter(key, call, debounce > 0 || replacesHead) : undefined;
-      const replaceableBy = sharedOwner && replaceOwnTurn(key, sharedOwner, debounce);
-      return new Promise<T>((resolve, reject) => {
-        const turn: QueuedTurn = {
-          key,
-          call,
-          replaceableBy,
-          phase: debounce > 0 ? 'delayed' : 'waiting',
-          send() {
-            turn.phase = 'sent';
-            place?.markSent();
-            abortSignal.removeEventListener('abort', cancel);
-            const response = callAsPromise(task);
-            const onSettled = () => {
-              turn.phase = 'settled';
-              place?.leave();
-              // An aborted call finishes at once, but its write may still be on its way: wait for both.
-              void finished.then(() => leave(turn));
-            };
-            response.then(onSettled, onSettled);
-            resolve(response);
-          },
-        };
-        const elapsed = () => {
-          turn.phase = 'waiting';
-          scheduleSend();
-        };
-        const timer = debounce > 0 ? setTimeout(elapsed, debounce) : undefined;
-        function cancel(): void {
-          clearTimeout(timer);
-          place?.leave();
-          leave(turn);
-          reject(abortSignal.reason);
-        }
-        abortSignal.addEventListener('abort', cancel, { once: true });
-        turns.add(turn);
-        scheduleSend();
-      });
+      const delays = { debounce, maxWait };
+      const place = keepsLatest ? lanes.enter(key, call, { ...delays, replacesHead }) : undefined;
+      const sharedSave = sharedOwner && enterShared(key, sharedOwner, delays);
+      return takeTurn(task, { key, call, place, sharedSave });
     },
   };
 }

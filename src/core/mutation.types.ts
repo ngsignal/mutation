@@ -37,6 +37,12 @@ export interface QueueLatestConcurrency<TInput = unknown> {
    */
   readonly debounce?: number;
   /**
+   * The most milliseconds the `debounce` can hold a save back, from the first edit not sent yet: without
+   * it, someone who never pauses never saves. The call in flight still goes first. Per `key`. Less
+   * than the `debounce` throws a `RangeError` when the mutation is created.
+   */
+  readonly maxWait?: number;
+  /**
    * The key of a call, e.g. the id of the document it saves: a call only replaces, and only waits
    * for, the calls of its own key. Without it, a call replaces the waiting one whatever it saves.
    */
@@ -89,9 +95,10 @@ export interface MutationOptions<
    * same, per key, e.g. one delete at a time for each row of a list. `'queue-latest'`: `'queue'`
    * with one waiting call at most; a newer call replaces it (`'Replaced'`, never sent). Only for
    * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
-   * same, each call waiting `debounce` ms after its `mutate()` before it is sent. Add a `key` when
-   * the mutation saves several documents: each one then has its own waiting call. `{ mode: 'coalesce',
-   * merge }`: the same for partial writes (`PATCH`), merged instead of replaced.
+   * same, each call waiting `debounce` ms after its `mutate()` before it is sent, and `maxWait` ms at
+   * most if edits never pause. Add a `key` when the mutation saves several documents: each one then
+   * has its own waiting call. `{ mode: 'coalesce', merge }`: the same for partial writes (`PATCH`), merged
+   * instead of replaced.
    *
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
    * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the

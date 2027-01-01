@@ -700,6 +700,24 @@ describe('queue-latest on a shared queue', () => {
     await Promise.all([first, other, last]);
   });
 
+  it('bounds the debounce with maxWait, as on a queue of its own', async () => {
+    vi.useFakeTimers();
+    try {
+      const sent: string[] = [];
+      const save = createMutation<string, void>({
+        mutationFn: async (name) => { sent.push(name); },
+        concurrency: { mode: 'queue-latest', queue: mutationQueue(), debounce: 300, maxWait: 500 },
+      });
+      for (const name of ['a', 'b', 'c']) {
+        void save.mutate(name);
+        await vi.advanceTimersByTimeAsync(200);
+      }
+      expect(sent).toEqual(['c']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps an unkeyed autosave submitted by a callback as the new head', async () => {
     const queue = mutationQueue();
     const sent: string[] = [];

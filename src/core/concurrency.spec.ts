@@ -1216,13 +1216,25 @@ describe('drop per key', () => {
     await latest;
   });
 
-  it('rejects a throwing key before admitting the call', async () => {
-    const remove = createMutation<string, void>({
-      concurrency: { mode: 'drop', key: () => { throw new Error('invalid key'); } },
-      mutationFn: vi.fn(),
+  it('fails the call when its key throws, without sending it or blocking the next one', async () => {
+    const mutationFn = vi.fn(async (id: string) => id);
+    const onError = vi.fn();
+    const remove = createMutation<string, string>({
+      concurrency: {
+        mode: 'drop',
+        key: (id) => {
+          if (!id) throw new Error('invalid key');
+          return id;
+        },
+      },
+      mutationFn,
+      onError,
     });
-    await expect(remove.mutate('a')).rejects.toThrow('invalid key');
-    expect(remove.isIdle()).toBe(true);
+    await expect(remove.mutate('')).rejects.toThrow('invalid key');
+    expect(remove.error()).toEqual(new Error('invalid key'));
+    expect(onError).toHaveBeenCalledOnce();
     expect(remove.isPending()).toBe(false);
+    expect(mutationFn).not.toHaveBeenCalled();
+    await expect(remove.mutate('a')).resolves.toBe('a');
   });
 });

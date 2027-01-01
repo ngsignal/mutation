@@ -79,7 +79,8 @@ mode and never unlocks a gate.
   `debounce`, is replaceable until sent. A settled call no longer counts, even while its callbacks run,
   so the first call they make is the next head, never replaced. The `debounce` timer starts at `mutate()`.
 - **`'drop'`** (`createDropGate`). It unlocks before `mutation()` commits, so a callback can call
-  `mutate()` again. Only the call holding the lock can unlock it.
+  `mutate()` again. Only the call holding the lock can unlock it. With a `key`, one lock per key, read
+  once in `admit()`. If it throws, the call starts then fails, as in the other keyed modes.
 
 ## Review bar, in order
 

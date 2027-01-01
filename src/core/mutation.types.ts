@@ -79,7 +79,8 @@ export interface MutationOptions<
   ) => void;
   /**
    * `'parallel'` (the default): calls run at once. `'queue'`: one at a time, in call order. `'drop'`:
-   * a call made while one is in flight rejects at once (`'Dropped'`). `'queue-latest'`: `'queue'`
+   * a call made while one is in flight rejects at once (`'Dropped'`). `{ mode: 'drop', key }`: the
+   * same, per key, e.g. one delete at a time for each row of a list. `'queue-latest'`: `'queue'`
    * with one waiting call at most; a newer call replaces it (`'Replaced'`, never sent). Only for
    * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
    * same, each call waiting `debounce` ms after its `mutate()` before it is sent. Add a `key` when
@@ -94,7 +95,6 @@ export interface MutationOptions<
     | 'queue'
     | 'queue-latest'
     | 'drop'
-    /** Reject only duplicates of an in-flight key. Read once before the call changes any state. */
     | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
     | QueueLatestConcurrency<TInput>
     | MutationQueue

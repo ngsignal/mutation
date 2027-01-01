@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Feature: Use `{ mode: 'drop', key }` to reject a double submit per entity.
+- Feature: `concurrency: { mode: 'drop', key: (user) => user.id }` rejects a double submit per entity,
+  e.g. for each row of a list. See [the recipe](./docs/RECIPES.md#rejecting-duplicate-clicks-per-row).
 - Performance: `queue-latest` looks up the waiting autosave by key without scanning other documents.
 
 ## 0.15.1

@@ -164,8 +164,17 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     return runCall(input);
   }
 
+  /** A `key` that throws fails the call once started, so that `error()` and `onError` show it. */
+  function admit(input: TInput): { admission: ReturnType<typeof gate.admit>; failure?: { error: unknown } } {
+    try {
+      return { admission: gate.admit(input) };
+    } catch (error) {
+      return { admission: { input }, failure: { error } };
+    }
+  }
+
   async function runCall(submitted: TInput): Promise<TOutput> {
-    const admission = untracked(() => gate.admit(submitted));
+    const { admission, failure } = untracked(() => admit(submitted));
     if (!admission) throw neverSentError('Dropped');
     const { input, key } = admission;
     // Before the call is tracked: nothing between `calls.start()` and the `try` can throw.
@@ -178,6 +187,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     let mutationFnStarted = false;
     let result: TOutput;
     try {
+      if (failure) throw failure.error;
       // Untracked: the gate may write `pendingInputs()` ('queue-latest'), then runs `mutationFn`.
       const task = untracked(() =>
         gate.run(() => {

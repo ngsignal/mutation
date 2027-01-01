@@ -211,9 +211,9 @@ readonly remove = mutation((id: string, signal) => this.api.remove(id, signal), 
 });
 ```
 
-A second click on the same row rejects with `Dropped`. Other rows stay usable. The key runs once
-before admission. If it throws, the promise rejects and the mutation stays untouched. Keep it pure.
-The signals still reflect the latest admitted call across all rows.
+Until the delete of a row settles, a second click on it rejects with `'Dropped'` and sends nothing. The
+other rows can be deleted meanwhile. To show which rows are being deleted, read `pendingInputs()`: `status()` and `error()` follow
+the latest call, whatever its row.
 
 ### Late writes
 

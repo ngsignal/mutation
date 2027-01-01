@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Internal: `mutation()`, `rxMutation()` and `httpMutation()` are about 0.3 kB smaller once gzipped (9% for
+  `mutation()`) in an app without `provideMutationScope()`.
+
 ## 0.17.0
 
 - **Breaking (types only):** TypeScript refuses `{ queue, key, debounce }`, `{ queue, key, maxWait }` and

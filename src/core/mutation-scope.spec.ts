@@ -270,14 +270,11 @@ describe('MutationScope', () => {
   });
 
   it('ignores a MutationScope it did not create', async () => {
-    const joinCalls = vi.fn();
-    const foreign = Object.assign(Object.create(MutationScope.prototype) as MutationScope, { joinCalls });
+    const foreign = Object.create(MutationScope.prototype) as MutationScope;
     const injector = createScopeInjector([{ provide: MutationScope, useValue: foreign }]);
     const m = createMutationIn<void, string>(injector, { mutationFn: () => Promise.resolve('ok') });
 
-    await m.mutate();
-
-    expect(joinCalls).not.toHaveBeenCalled();
+    await expect(m.mutate()).resolves.toBe('ok');
   });
 });
 

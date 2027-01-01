@@ -80,8 +80,8 @@ A mutation does this in one declaration, and adds a promise, a reset, callbacks 
 npm install @ngsignal/mutation
 ```
 
-Requires Angular 21.2 or later in the 21.x series, or Angular 22. No dependencies, and about 3.5 kB
-minified and gzipped for `mutation()`, 4.3 kB for `httpMutation()`.
+Requires Angular 21.2 or later in the 21.x series, or Angular 22. No dependencies, and about 3.2 kB
+minified and gzipped for `mutation()`, 4 kB for `httpMutation()`.
 
 ## Three functions, one API
 

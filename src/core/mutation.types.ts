@@ -18,6 +18,10 @@ export interface KeyedMutationQueue<TInput> {
   readonly queue: MutationQueue;
   /** The key of a call, e.g. the id of the entity it writes. */
   readonly key: (input: TInput) => string | number;
+  // Settings of the other modes: a union would accept them here, where they do nothing.
+  readonly mode?: undefined;
+  readonly debounce?: undefined;
+  readonly maxWait?: undefined;
 }
 
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */

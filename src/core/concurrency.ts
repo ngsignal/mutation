@@ -26,7 +26,7 @@ export function createConcurrencyGate<TInput>(
     case undefined:
       return { admit: () => true, run: (task) => task() };
     default:
-      if ('mode' in concurrency) {
+      if ('mode' in concurrency && concurrency.mode) {
         return concurrency.mode === 'drop' ? createDropGate(concurrency.key) : createQueueLatestGate(concurrency);
       }
       return 'key' in concurrency

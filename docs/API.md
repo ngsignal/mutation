@@ -178,7 +178,7 @@ The mode decides what happens to a second call while one is still in flight:
   in flight still goes first.
 
 `debounce` must be between 0 and 2³¹ - 1, and `maxWait` at least the `debounce`: otherwise, creating the
-mutation throws a `RangeError`.
+mutation throws a `RangeError`. Both need `mode: 'queue-latest'`: TypeScript refuses them on `{ queue, key }`.
 
 Keys are compared like those of a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.

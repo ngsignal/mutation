@@ -9,6 +9,7 @@ import {
   resource,
   resourceFromSnapshots,
   signal,
+  type WritableSignal,
 } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import * as fc from 'fast-check';
@@ -605,7 +606,10 @@ describe('with real resources', () => {
     http.verify();
   });
 
-  it.each(['a manual reload', 'new params'])('reloads for a write sent before %s, which may have brought a newer one', async (cause) => {
+  it.each<[string, (users: PredictedResource<User[] | undefined>, page: WritableSignal<number>) => void]>([
+    ['a manual reload', (users) => users.reload()],
+    ['new params', (_users, page) => page.set(2)],
+  ])('reloads for a write sent before %s, which may have brought a newer one', async (_cause, load) => {
     const server = { ...ada };
     const page = signal(1);
     const rename = controlledMutation<User>();
@@ -618,8 +622,7 @@ describe('with real resources', () => {
     // The server applies this rename, then another user's. Only its response is late.
     void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
     server.name = 'Ada Lovelace';
-    if (cause === 'new params') page.set(2);
-    else users.reload();
+    load(users, page);
     await flush();
     await settled(rename.succeed());
     await flush();

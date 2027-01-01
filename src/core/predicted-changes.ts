@@ -46,15 +46,18 @@ function defineChange(
 }
 
 /**
- * A key as compared: a tuple by value, through its JSON. Strings go through JSON too, so the string
- * `'["a"]'` never equals the tuple `['a']`; numbers stay as they are, never equal to a string. `null`
- * is no key, like `undefined`.
+ * A key as compared: a tuple by value, through its JSON. Strings get a prefix, so the string `'["a"]'`
+ * never equals the tuple `['a']`: cheaper than their JSON, as each pending call reads the key of every
+ * row. Numbers stay as they are, never equal to a string. `null` is no key, like `undefined`.
  */
 function comparableKey(key: unknown): unknown {
   if (key === null) {
     return undefined;
   }
-  return Array.isArray(key) || typeof key === 'string' ? JSON.stringify(key) : key;
+  if (typeof key === 'string') {
+    return `s${key}`;
+  }
+  return Array.isArray(key) ? JSON.stringify(key) : key;
 }
 
 /** Reads the key of an entity, as compared, from the `key` option. */

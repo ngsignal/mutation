@@ -121,7 +121,7 @@ export const routes: Routes = [
     title: 'Save per document',
     data: {
       description:
-        'Saving several documents in Angular with mutationQueue() and { queue, key }: saves stay in order per document, other documents never wait.',
+        'Save documents in order per key in Angular and use mutationQueue({ capacity }) to bound the number of waiting and running writes.',
     },
   },
   {

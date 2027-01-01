@@ -160,11 +160,26 @@ readonly removeAll = httpMutation<void, void>(
 );
 ```
 
+For a burst of edits, set `docWrites` to `mutationQueue({ capacity: 100 })`. When the queue
+is full, keep the draft editable and tell the user that it still needs saving.
+
+```ts
+try {
+  await this.save.mutate(draft);
+} catch (error) {
+  if (wasNeverSent(error) && error instanceof DOMException && error.message === 'QueueFull') {
+    this.notice.set('Too many pending changes. Save this draft again in a moment.');
+    return;
+  }
+  throw error;
+}
+```
+
 Pitfalls:
 
 - **Deadlock**: a `mutationFn` that calls a mutation of its own queue and waits for it never
-  settles, and neither does SSR. Chain it from `onSuccess` instead, or call both and let the queue
-  order them.
+  settles, and neither does SSR. Await the first `mutate()` at the call site, then start the next
+  write. A callback still occupies its slot on a bounded queue.
 - **Hung request**: a call that never settles holds the queue for every mutation sharing it, even
   after a reset. Pass the abort signal on to the request and bound it with a timeout: `timeout` in
   the request description, or with `fetch()`:

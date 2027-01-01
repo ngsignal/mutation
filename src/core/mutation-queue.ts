@@ -25,6 +25,8 @@ export interface QueueSettings {
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
 export interface WriteQueue {
+  /** Reserves a place before the mutation touches its signals or calls the key selector. */
+  admit?<T>(start: () => Promise<T>): Promise<T>;
   /** In call order. */
   readonly turns: ReadonlySet<Turn>;
   /**
@@ -39,6 +41,10 @@ export interface WriteQueue {
  * run one at a time, in call order, whichever mutation makes them. Each mutation keeps its own
  * signals. Use `{ queue, key }` to queue per key instead, e.g. per entity id: a call made without a
  * key then waits for every key, and the calls made after it wait for it.
+ *
+ * Optional `capacity` counts waiting and running calls across all keys. A full queue rejects the
+ * next call with `AbortError` (`'QueueFull'`) without changing signals or running callbacks.
+ * Omit it for an unbounded queue.
  *
  * Create it in a service: a queue at module level would be shared by every SSR request. A
  * `mutationFn` must not wait for a call on its own queue: that call would wait for it, forever.
@@ -56,8 +62,26 @@ export interface WriteQueue {
  *
  * @see https://github.com/ngsignal/mutation/blob/main/docs/RECIPES.md#ordering-writes-across-mutations
  */
-export function mutationQueue(): MutationQueue {
-  return createWriteQueue() as unknown as MutationQueue;
+export function mutationQueue({ capacity }: { readonly capacity?: number } = {}): MutationQueue {
+  const queue = createWriteQueue();
+  if (capacity !== undefined) {
+    if (!Number.isSafeInteger(capacity) || capacity < 1) {
+      throw new RangeError('capacity must be a positive safe integer');
+    }
+    // A key selector can call mutate() again before the outer call joins the queue.
+    // Once start() returns, the turn itself holds the place (unless setup failed).
+    let starting = 0;
+    queue.admit = (start) => {
+      if (queue.turns.size + starting >= capacity) return Promise.reject(neverSentError('QueueFull'));
+      starting++;
+      try {
+        return start();
+      } finally {
+        starting--;
+      }
+    };
+  }
+  return queue as unknown as MutationQueue;
 }
 
 /** The runtime object behind a `MutationQueue`, which is opaque to callers. */

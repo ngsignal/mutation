@@ -1,11 +1,12 @@
 <div class="actions">
   <button type="button" (click)="edit('A')">Save A</button>
   <button type="button" (click)="edit('B')">Save B</button>
-  <button type="button" class="danger" (click)="removeAll.mutate()">Delete all</button>
+  <button type="button" class="danger" (click)="clear()">Delete all</button>
 </div>
 <p class="hint">
-  Click Save A twice, then Save B; then Save A, then Delete all. Saving A takes 1.5 s, the rest
-  0.3 s (artificial delays).
+  Click Save A twice, then Save B to see both documents save in parallel. To fill the queue,
+  click Save A three times quickly, then Delete all. Artificial delays are 1.5 s for A and
+  0.3 s for other writes.
 </p>
 
 <section class="state">
@@ -20,9 +21,11 @@
     </dd>
     <dt>removeAll.status()</dt>
     <dd>{{ removeAll.status() }}</dd>
+    <dt>Last refusal</dt>
+    <dd role="status">{{ lastRefusal() }}</dd>
     <dt>server</dt>
     <dd>A: {{ server.documents().A ?? 'deleted' }} · B: {{ server.documents().B ?? 'deleted' }}</dd>
   </dl>
-  <p class="hint">A's saves stay in order, B doesn't wait, Delete all comes after A.</p>
+  <p class="hint">All three slots are shared. Once a slot opens, try Delete all again.</p>
   <app-activity-log heading="Server" [entries]="server.requests()" />
 </section>

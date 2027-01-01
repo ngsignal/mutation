@@ -1,3 +1,4 @@
+import { neverSentError } from './abort-error.js';
 import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall, type WriteQueue } from './mutation-queue.js';
 import type { MutationOptions } from './mutation.types.js';
 
@@ -8,7 +9,7 @@ interface GateCall<TInput> extends QueuedCall {
 
 /** A concurrency mode: it frees what it holds by itself, when the call settles or aborts. */
 export interface ConcurrencyGate<TInput> {
-  admit(): boolean;
+  admit?: WriteQueue['admit'];
   run<T>(task: () => Promise<T>, call: GateCall<TInput>): Promise<T>;
 }
 
@@ -24,7 +25,7 @@ export function createConcurrencyGate<TInput>(
       return createDropGate();
     case 'parallel':
     case undefined:
-      return { admit: () => true, run: (task) => task() };
+      return { run: (task) => task() };
     default:
       if ('mode' in concurrency) {
         return createQueueLatestGate(concurrency.debounce, concurrency.key);
@@ -41,7 +42,7 @@ function noKey(): undefined {
 
 function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
   return {
-    admit: () => true,
+    admit: queue.admit,
     run: (task, call) => queue.run(key(call.input), task, call),
   };
 }
@@ -57,7 +58,6 @@ function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unk
   }
   const queue = createWriteQueue();
   return {
-    admit: () => true,
     run: (task, call) => queue.run(key(call.input), task, call, { debounce, keepsLatest: true }),
   };
 }
@@ -65,7 +65,7 @@ function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unk
 function createDropGate<TInput>(): ConcurrencyGate<TInput> {
   let holder: AbortSignal | undefined;
   return {
-    admit: () => holder === undefined,
+    admit: (start) => holder === undefined ? start() : Promise.reject(neverSentError('Dropped')),
     run(task, { abortSignal }) {
       holder = abortSignal;
       // An aborted call that settles later must not unlock a newer call: only the holder can.

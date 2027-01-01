@@ -64,8 +64,8 @@ argument.
 `MutationRef` is meant to be used, not implemented: a minor version may add members.
 
 `mutate()` returns a promise that settles with the call's outcome. Ignoring it, as in
-`(click)="save.mutate(x)"`, is safe: a failure never reports an unhandled rejection, and still
-shows in the error signal.
+`(click)="save.mutate(x)"`, never reports an unhandled rejection. Catch the rejection to handle
+a refused call (`Dropped` or `QueueFull`), since it leaves the signals unchanged.
 
 `reset()` brings the state back to idle and aborts every call in flight (see
 [Cancellations](#cancellations)). So does destroying the injection context, if a call is in flight:
@@ -179,6 +179,21 @@ A call made after a reset waits for the aborted call in flight to settle. Pass t
 the request (the RxJS and HTTP variants do) so the queue frees up at once. The aborted write may still
 reach the server after the next one: see [late writes](./RECIPES.md#late-writes).
 
+### Queue capacity
+
+`mutationQueue({ capacity: 100 })` admits up to 100 writes in total across every mutation and key
+sharing that queue. Waiting calls, running calls and calls without a key all count. Different
+keys can still run in parallel. Omit `capacity` for an unbounded queue. Passing anything other
+than a positive safe integer or `undefined` throws a `RangeError` at creation.
+
+When full, the queue rejects the new `mutate()` immediately with an `AbortError` whose message
+is `'QueueFull'`. It runs neither the key selector nor callbacks, changes no signals and adds no
+Angular pending task. Earlier calls keep their places. Handle the rejection at the call site.
+
+A slot stays occupied through the callbacks. To reuse it, await the admitted call before starting
+the next one. Resetting a waiting call frees its slot immediately. A write already sent keeps its
+slot until the underlying request settles, even if `reset()` has already rejected `mutate()`.
+
 ## Cancellations
 
 Every cancellation rejects the call with an `AbortError`. Its message tells whether the write may
@@ -186,6 +201,7 @@ have reached the server:
 
 | Cancelled by                                      | Message                           | Write sent?                    |
 | ------------------------------------------------- | --------------------------------- | ------------------------------ |
+| A shared queue at capacity                       | `'QueueFull'`                     | No                             |
 | `concurrency: 'drop'`, a call already in flight   | `'Dropped'`                       | No                             |
 | `concurrency: 'queue-latest'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
 | `mutate()` after the injection context is destroyed | `'Destroyed'`                   | No                             |
@@ -195,7 +211,7 @@ have reached the server:
 `mutate()` rejects at once, like `fetch()`, even if the mutation function ignores the signal:
 pass it on anyway, so the request itself stops.
 
-`wasNeverSent(error)` is true for the first four rows. It is false for any error the mutation
+`wasNeverSent(error)` is true for the first five rows. It is false for any error the mutation
 function rejects with, even another mutation's `'Dropped'`: that call ran. HTTP status codes are
 yours to check. See [Rolling back by hand](./RECIPES.md#rolling-back-by-hand) for a rollback that
 skips the writes that may have been applied.

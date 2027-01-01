@@ -88,6 +88,7 @@ export interface MutationOptions<
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
    * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
    * queue without a key waits for every key, and the calls after it wait for it.
+   * `mutationQueue({ capacity })` rejects excess calls with `'QueueFull'` before they enter the queue.
    */
   concurrency?:
     | 'parallel'
@@ -118,7 +119,7 @@ export interface MutationRef<TInput, TOutput, TError = unknown, TValue = TOutput
   readonly value: Signal<TValue>;
   /** Error of the latest call, cleared when a new call starts. */
   readonly error: Signal<TError | undefined>;
-  /** Input of the latest call, set when `mutate()` is called. */
+  /** Input of the latest admitted call. */
   readonly input: Signal<TInput | undefined>;
   /** True while any call is in flight, superseded and queued ones included, unlike `status()`, which follows the latest call. */
   readonly isPending: Signal<boolean>;

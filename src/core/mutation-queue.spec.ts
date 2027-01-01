@@ -7,9 +7,10 @@ import { Subject } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { httpMutation } from '../http/http-mutation';
 import { rxMutation } from '../rxjs-interop/rx-mutation';
-import { createDeferred, createMutation, nextTask } from '../testing/mutation';
+import { createDeferred, createMutation, nextTask, spyOnPendingTasks } from '../testing/mutation';
 import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, stepsArb, wronglyStarted } from '../testing/queue-run';
 import { isObserved } from '../testing/rxjs';
+import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
 
@@ -261,6 +262,106 @@ describe('mutationQueue() shared by several mutations', () => {
     await nextTask();
 
     expect(writes.started).toEqual(['rename', 'remove']);
+  });
+});
+
+describe('mutationQueue({ capacity })', () => {
+  it.each([0, -1, 1.5, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1])('rejects capacity %s at creation', (capacity) => {
+    expect(() => mutationQueue({ capacity })).toThrow(RangeError);
+  });
+
+  it('counts waiting and running calls across keys without tracking a refused write', async () => {
+    const queue = mutationQueue({ capacity: 2 });
+    const writes = manualWrites();
+    const key = vi.fn((id: string) => id[0]);
+    const onSettled = vi.fn();
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: { queue, key }, onSettled });
+    const remove = createMutation<void, string>({ mutationFn: () => writes.mutationFn('clear'), concurrency: queue, onSettled });
+    const tasks = spyOnPendingTasks();
+
+    const first = save.mutate('A1');
+    const second = save.mutate('A2');
+    const snapshot = save.snapshot();
+    const rejected = save.mutate('B1');
+    expect(save.snapshot()).toBe(snapshot);
+    expect(save.input()).toBe('A2');
+    expect(save.pendingInputs()).toEqual(['A1', 'A2']);
+    const error: unknown = await rejected.catch((reason: unknown) => reason);
+    expect(error).toMatchObject({ name: 'AbortError', message: 'QueueFull' });
+    expect(wasNeverSent(error)).toBe(true);
+    await expect(remove.mutate()).rejects.toMatchObject({ message: 'QueueFull' });
+    expect(remove.isIdle()).toBe(true);
+    expect(remove.isPending()).toBe(false);
+    expect(key).toHaveBeenCalledTimes(2);
+    expect(tasks).toHaveLength(2);
+    expect(onSettled).not.toHaveBeenCalled();
+    expect(writes.started).toEqual(['A1']);
+
+    writes.resolve('A1');
+    await first;
+    const retry = save.mutate('B1');
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'A2', 'B1']);
+    writes.resolve('A2');
+    writes.resolve('B1');
+    await Promise.all([second, retry]);
+    expect(onSettled).toHaveBeenCalledTimes(3);
+  });
+
+  it('frees a waiting slot on reset but keeps a sent write until the server answers', async () => {
+    const queue = mutationQueue({ capacity: 2 });
+    const writes = manualWrites();
+    const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    const clear = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
+    const sent = save.mutate('sent');
+    const waiting = clear.mutate('waiting');
+    await nextTask();
+    clear.reset();
+    const next = clear.mutate('next');
+    save.reset();
+    await expect(waiting).rejects.toMatchObject({ message: 'NotStarted' });
+    await expect(sent).rejects.toMatchObject({ message: 'Aborted' });
+    await expect(clear.mutate('extra')).rejects.toMatchObject({ message: 'QueueFull' });
+    writes.resolve('sent');
+    await nextTask();
+    expect(writes.started).toEqual(['sent', 'next']);
+    writes.resolve('next');
+    await next;
+  });
+
+  it('reserves the slot during key selection and releases it if the selector throws', async () => {
+    const queue = mutationQueue({ capacity: 1 });
+    const other = createMutation<string, string>({ mutationFn: async (id) => id, concurrency: queue });
+    let nested: Promise<string> | undefined;
+    const save = createMutation<string, string>({
+      mutationFn: async (id) => id,
+      concurrency: {
+        queue,
+        key: () => {
+          nested = other.mutate('nested');
+          throw new Error('invalid key');
+        },
+      },
+    });
+
+    await expect(save.mutate('outer')).rejects.toThrow('invalid key');
+    await expect(nested).rejects.toMatchObject({ message: 'QueueFull' });
+    await expect(other.mutate('retry')).resolves.toBe('retry');
+  });
+
+  it('holds a slot through error callbacks and releases it before the caller resumes', async () => {
+    const queue = mutationQueue({ capacity: 1 });
+    const next = createMutation<void, string>({ concurrency: queue, mutationFn: async () => 'ok' });
+    let nested: Promise<string> | undefined;
+    const save = createMutation<void, string>({
+      concurrency: queue,
+      mutationFn: () => Promise.reject(new Error('refused')),
+      onError: () => { nested = next.mutate(); },
+    });
+
+    await expect(save.mutate()).rejects.toThrow('refused');
+    await expect(nested).rejects.toMatchObject({ message: 'QueueFull' });
+    await expect(next.mutate()).resolves.toBe('ok');
   });
 });
 

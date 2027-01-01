@@ -98,6 +98,23 @@ test('Rename, then delete: a shared queue keeps the rename first', async ({ page
   await expect(queued.locator('dd')).toHaveText(['success', 'success', 'deleted']);
 });
 
+test('a full document queue refuses Delete all until one save finishes', async ({ page }) => {
+  await open(page, '/save-per-document');
+  const demo = page.locator('app-save-per-document-demo');
+  const save = demo.getByRole('button', { name: 'Save A' });
+  const clear = demo.getByRole('button', { name: 'Delete all' });
+
+  await save.click({ clickCount: 3 });
+  await clear.click();
+  await expect(demo.getByRole('status')).toContainText('Delete all — QueueFull, never sent');
+  await expect(demo.locator('dd').nth(1)).toHaveText('idle');
+  await expect(demo.getByText('PUT /docs/A "edit 1" done')).toBeVisible();
+
+  await clear.click();
+  await expect(demo.getByText('DELETE /docs done')).toBeVisible();
+  await expect(demo.locator('dd').last()).toContainText('A: deleted · B: deleted');
+});
+
 test('Late writes: the timed out save lands last, and only If-Match refuses it', async ({
   page,
 }) => {

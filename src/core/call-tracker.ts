@@ -1,12 +1,14 @@
 import { computed, signal, untracked, type DestroyRef, type PendingTasks } from '@angular/core';
 import { abortedError } from './abort-error.js';
+import { callClock, type CallRef } from './call-listeners.js';
 import type { ScopeMembership } from './mutation-scope.js';
 
 /** A `mutate()` admitted by the concurrency gate. */
-export interface Call<TInput> {
+export interface Call<TInput> extends CallRef {
   readonly input: TInput;
-  /** Its rank among the calls of its mutation, in the order they started. */
-  readonly order: number;
+  /** Dates the call as it leaves: from then on, its write may reach the server. */
+  markSent(): void;
+  markLanded(): void;
   readonly abortSignal: AbortSignal;
   /**
    * Takes the settled call out of `pendingInputs()` and out of `abortAll()`'s reach, runs `commit`,
@@ -95,9 +97,15 @@ export function createCallTracker<TInput>(
         markFinished = resolve;
       });
       const entry: ActiveCall = { controller, removeTask, leaveScope: scope?.joinCalls() ?? noop };
-      const call: Call<TInput> = {
+      const call: Call<TInput> & { sentAt?: number; landedAt?: number } = {
         input,
         order: started++,
+        markSent(): void {
+          call.sentAt = callClock.tick();
+        },
+        markLanded(): void {
+          call.landedAt = callClock.tick();
+        },
         abortSignal: controller.signal,
         finished,
         finish(commit): void {

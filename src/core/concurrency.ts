@@ -1,5 +1,5 @@
 import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall, type WriteQueue } from './mutation-queue.js';
-import type { MutationOptions } from './mutation.types.js';
+import type { MutationOptions, QueueLatestConcurrency } from './mutation.types.js';
 
 /** What a gate knows of a call: the queue key comes from its input. */
 interface GateCall<TInput> extends QueuedCall {
@@ -26,7 +26,7 @@ export function createConcurrencyGate<TInput>(
     case 'queue':
       return createQueueGate(createWriteQueue(), noKey);
     case 'queue-latest':
-      return createQueueLatestGate();
+      return createQueueLatestGate({});
     case 'drop':
       return createDropGate(noKey);
     case 'parallel':
@@ -35,7 +35,7 @@ export function createConcurrencyGate<TInput>(
     default:
       if ('mode' in concurrency) {
         if (concurrency.mode === 'drop') return createDropGate(concurrency.key);
-        return createQueueLatestGate(concurrency.debounce, concurrency.key);
+        return createQueueLatestGate(concurrency);
       }
       if ('keys' in concurrency && concurrency.keys) {
         return createQueueGate(writeQueueOf(concurrency.queue), copyKeys(concurrency.keys));
@@ -73,15 +73,23 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
 /** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key. */
-function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unknown = noKey): ConcurrencyGate<TInput> {
+function createQueueLatestGate<TInput>({
+  debounce = 0,
+  maxWait = Infinity,
+  key = noKey,
+}: Pick<QueueLatestConcurrency, 'debounce' | 'maxWait'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
+  // Below `debounce`, it would silently shorten every pause.
+  if (!(maxWait >= debounce)) {
+    throw new RangeError(`maxWait must be at least the debounce (${debounce}), got ${maxWait}`);
+  }
   const queue = createWriteQueue();
   return {
     admit: (input) => ({ input }),
-    run: (task, call) => queue.run(key(call.input), task, call, { debounce, keepsLatest: true }),
+    run: (task, call) => queue.run(key(call.input), task, call, { debounce, maxWait, keepsLatest: true }),
   };
 }
 

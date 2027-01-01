@@ -120,12 +120,10 @@ function trackCalls(
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
-      sent: (call) => {
-        contention.sent(change, call);
+      sent: () => {
         // Seen now: the params may change before the next effect.
         untracked(outdated);
       },
-      landed: (call) => contention.landed(call),
       aborted: () => {
         contention.aborted();
         reloadWanted.set(true);

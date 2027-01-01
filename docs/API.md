@@ -41,7 +41,7 @@ argument.
 | `onSuccess?`  | `(output: TOutput, input: TInput, context: MutationCallbackContext) => void`   |
 | `onError?`    | `(error: TError, input: TInput, context: MutationCallbackContext) => void`     |
 | `onSettled?`  | `(output: TOutput \| undefined, error: TError \| undefined, input: TInput, context: MutationCallbackContext) => void` |
-| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'drop', key } \| { mode: 'queue-latest', debounce?, key? } \| MutationQueue \| { queue, key } \| { queue, keys }` (default `'parallel'`) |
+| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'drop', key } \| { mode: 'queue-latest', debounce?, maxWait?, key? } \| MutationQueue \| { queue, key } \| { queue, keys }` (default `'parallel'`) |
 | `injector?`   | `Injector`: creates the mutation outside an injection context (e.g. factory functions) |
 | `debugName?`  | `string`: names the state signals in Angular DevTools (`'save'` → `save.status`), the HTTP ones included |
 
@@ -160,6 +160,7 @@ What happens to a second call while one is still in flight:
 | `'queue'`       | Waits for the previous call, then runs: submission order is kept         | Writes that must leave in order (reordering a list) |
 | `'queue-latest'` | Waits like `'queue'`, replacing the call already waiting (`'Replaced'`, never sent) | Autosave: each write carries the whole state (`PUT`) |
 | `{ mode: 'queue-latest', debounce }` | Like `'queue-latest'`, and each call also waits `debounce` ms (from 0 to 2³¹ - 1, else a `RangeError` on creation) after its `mutate()`, replaceable meanwhile | Autosave on every keystroke, sent once typing pauses |
+| `{ mode: 'queue-latest', debounce, maxWait }` | The same, but the `debounce` holds a save back `maxWait` ms at most (not less than `debounce`, else a `RangeError` on creation), counted from the first edit not sent yet, per key. The call in flight still goes first | Autosave while someone types without a pause |
 | `{ mode: 'queue-latest', key }` | Like `'queue-latest'`, per key: only replaces, and only waits for, a call with the same key | One autosave for several documents, e.g. the rows of a list |
 | `'drop'`        | Rejected at once (`'Dropped'`), never sent, signals untouched            | Double-submit protection (payment, form submit) |
 | `{ mode: 'drop', key }` | Like `'drop'`, per key: only rejects a call with the same key as one in flight | Delete buttons in a list |

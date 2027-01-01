@@ -308,6 +308,16 @@ overlaps the save in flight: a call leaves once both are over. Prefer it to a de
 `mutate()` (`debounceTime()`): the call is pending from the first keystroke, so `isPending()`, a
 [leave-the-page guard](#leaving-a-page-while-writes-are-pending) and SSR see the edit not saved yet.
 
+Someone who never pauses never saves: each keystroke restarts the wait, and a crash of the tab loses
+everything since the last pause. Add a `maxWait` to save at least every 5 seconds meanwhile:
+
+```ts
+concurrency: { mode: 'queue-latest', debounce: 500, maxWait: 5000 },
+```
+
+It counts from the first edit not sent yet, and only bounds the `debounce`: if a save is still in
+flight by then, the latest version leaves right after it.
+
 One mutation can save every row of a list, each row with its own delay and its own waiting call:
 
 ```ts

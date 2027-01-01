@@ -112,18 +112,8 @@ export const routes: Routes = [
         'Ordering two different Angular mutations on the same data with a shared mutationQueue(): a delete waits for the rename sent before it.',
     },
   },
-  {
-    path: 'save-per-document',
-    loadComponent: () =>
-      import('./demos/save-per-document-page/save-per-document-page').then(
-        (m) => m.SavePerDocumentPage,
-      ),
-    title: 'Save per document',
-    data: {
-      description:
-        'Saving several documents in Angular with mutationQueue() and { queue, key }: saves stay in order per document, other documents never wait.',
-    },
-  },
+  // Autosave shows a queue per document too, and a delete that waits for them all.
+  { path: 'save-per-document', redirectTo: 'autosave' },
   {
     path: 'late-writes',
     loadComponent: () =>

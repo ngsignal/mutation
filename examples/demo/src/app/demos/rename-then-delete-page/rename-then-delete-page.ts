@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { CodeBlock } from '../../shared/code-block';
 import { Restartable } from '../../shared/restartable';
 import { RenameThenDeleteDemo } from './rename-then-delete-demo';
@@ -7,7 +8,7 @@ import ts from './rename-then-delete-demo.ts' with { loader: 'text' };
 
 @Component({
   selector: 'app-rename-then-delete-page',
-  imports: [Restartable, RenameThenDeleteDemo, CodeBlock],
+  imports: [Restartable, RenameThenDeleteDemo, CodeBlock, RouterLink],
   templateUrl: './rename-then-delete-page.html',
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

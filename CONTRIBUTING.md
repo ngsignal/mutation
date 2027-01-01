@@ -25,6 +25,10 @@ Coverage must stay at 100%: CI fails on any uncovered line or branch.
   secondary entry points (`@ngsignal/mutation/rxjs-interop`, `@ngsignal/mutation/http`).
 - New behavior and bug fixes must come with a test in the matching `*.spec.ts`.
 - Match the existing code style.
+- A feature starts from a need you can reproduce on `main`, not from a pattern. The default answer to a new
+  option is a recipe in `docs/RECIPES.md`.
+- One need per PR, based on `main`: no stacked PRs.
+- After a change to `src/core/`, `npm run test:compare` checks that callers see no difference with `main`.
 - **No Angular decorators** (`@Injectable`, `@Directive`, `@Component`, `@Pipe`, `@NgModule`,
   parameter decorators, etc.) anywhere in `src/`. This package is built with plain `tsc`
   (see `tsconfig.build.json`), not `ng-packagr`.

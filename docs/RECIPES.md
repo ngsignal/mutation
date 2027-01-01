@@ -295,7 +295,11 @@ readonly save = httpMutation<Doc, Doc>(
   more recent state.
 - Give a `key` to a mutation that saves several documents, or saving one replaces the waiting save of
   another, never sent.
-- No shared queue: a delete isn't ordered with the saves still waiting.
+- To order a delete with waiting saves, give both mutations the same `queue` and key by document.
+  Use `{ mode: 'queue-latest', queue, key: (doc) => doc.id }` for saves and
+  `{ queue, key: (id) => id }` for deletes. A save after a queued delete never replaces a save
+  before it. It still runs after the delete, so stop accepting edits to a deleted document.
+  Without a key, a shared save waits for every key and blocks later writes until it finishes.
 - A save that timed out can still land after the next one: see [late writes](#late-writes).
 
 While nothing is in flight, each call is sent at once: someone typing slowly sends one save per

@@ -24,6 +24,8 @@ export interface KeyedMutationQueue<TInput> {
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
 export interface QueueLatestConcurrency<TInput = unknown> {
   readonly mode: 'queue-latest';
+  /** Order autosaves with other writes. Replacement never crosses an intervening conflicting write. */
+  readonly queue?: MutationQueue;
   /**
    * Milliseconds a call waits after its `mutate()` before it is sent, e.g. to save once typing
    * pauses. A newer call made meanwhile replaces it. The wait overlaps the call in flight: a call

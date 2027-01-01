@@ -1,5 +1,5 @@
 import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall, type WriteQueue } from './mutation-queue.js';
-import type { MutationOptions } from './mutation.types.js';
+import type { MutationOptions, MutationQueue } from './mutation.types.js';
 
 /** What a gate knows of a call: the queue key comes from its input. */
 interface GateCall<TInput> extends QueuedCall {
@@ -28,7 +28,7 @@ export function createConcurrencyGate<TInput>(
     default:
       if ('mode' in concurrency) {
         if (concurrency.mode === 'drop') return createDropGate(concurrency.key);
-        return createQueueLatestGate(concurrency.debounce, concurrency.key);
+        return createQueueLatestGate(concurrency.debounce, concurrency.key, concurrency.queue);
       }
       if ('keys' in concurrency && concurrency.keys) {
         const { queue, keys } = concurrency;
@@ -58,16 +58,21 @@ function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unkn
 /** The longest delay `setTimeout()` takes, about 24.8 days: it runs at once past it. */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** `'queue-latest'` and its settings: a queue of its own with a single waiting slot per key. */
-function createQueueLatestGate<TInput>(debounce = 0, key: (input: TInput) => unknown = noKey): ConcurrencyGate<TInput> {
+/** `'queue-latest'` and its settings: a private queue by default, or a shared queue with replacement boundaries. */
+function createQueueLatestGate<TInput>(
+  debounce = 0,
+  key: (input: TInput) => unknown = noKey,
+  shared?: MutationQueue,
+): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
   }
-  const queue = createWriteQueue();
+  const queue = shared ? writeQueueOf(shared) : createWriteQueue();
+  const settings = { debounce, keepsLatest: !shared, sharedOwner: shared ? Symbol() : undefined };
   return {
     admit: (input) => ({ input }),
-    run: (task, call) => queue.run(key(call.input), task, call, { debounce, keepsLatest: true }),
+    run: (task, call) => queue.run(key(call.input), task, call, settings),
   };
 }
 

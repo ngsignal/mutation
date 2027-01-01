@@ -21,6 +21,8 @@ export interface QueueSettings {
   readonly debounce: number;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
   readonly keepsLatest: boolean;
+  /** A shared autosave can only replace its own calls, even if another mutation uses the same key. */
+  readonly sharedOwner?: symbol;
 }
 
 /** What a `MutationQueue` is at runtime. Not exported from any entry point. */
@@ -98,12 +100,30 @@ export function sendableTurns<T extends Turn>(turns: Iterable<T>): T[] {
 interface QueuedTurn extends Turn {
   phase: Turn['phase'];
   readonly call: QueuedCall;
+  readonly replaceableBy?: symbol;
   send(): void;
 }
 
 interface Lane {
   active: number;
   waiting?: QueuedCall;
+}
+
+// Only the last conflicting turn can be superseded. Looking past a delete would move
+// an earlier save across it. Private queues keep their indexed fast path.
+function sharedSlot(turns: Iterable<QueuedTurn>, key: unknown, owner: symbol, debounce: number): symbol | undefined {
+  let previous: QueuedTurn | undefined;
+  for (const turn of turns) {
+    if (turn.phase === 'settled') continue;
+    const ahead = turn.key;
+    if (key === undefined || ahead === undefined || (Array.isArray(ahead) ? ahead : [ahead]).includes(key)) {
+      previous = turn;
+    }
+  }
+  if (previous?.replaceableBy === owner && previous.phase !== 'sent') {
+    previous.call.abort(neverSentError('Replaced'));
+  }
+  return previous || debounce > 0 ? owner : undefined;
 }
 
 const IN_ORDER: QueueSettings = { debounce: 0, keepsLatest: false };
@@ -157,7 +177,7 @@ export function createWriteQueue(): WriteQueue {
 
   return {
     turns,
-    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest }: QueueSettings = IN_ORDER): Promise<T> {
+    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, sharedOwner }: QueueSettings = IN_ORDER): Promise<T> {
       const { abortSignal, finished } = call;
       // `key()` may have reset the mutation.
       if (abortSignal.aborted) {
@@ -168,6 +188,7 @@ export function createWriteQueue(): WriteQueue {
         const turn: QueuedTurn = {
           key,
           call,
+          replaceableBy: sharedOwner && sharedSlot(turns, key, sharedOwner, debounce),
           phase: debounce > 0 ? 'delayed' : 'waiting',
           send() {
             turn.phase = 'sent';

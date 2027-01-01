@@ -633,3 +633,75 @@ describe('writes touching several keys', () => {
     }));
   });
 });
+
+describe('queue-latest on a shared queue', () => {
+  it.each(['same key', 'barrier', 'several keys', 'another autosave'])('keeps saves on both sides of a %s', async (kind) => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const key = () => 'A';
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { mode: 'queue-latest', queue, key },
+    });
+    const other = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: kind === 'barrier' ? queue
+        : kind === 'several keys' ? { queue, keys: () => ['B', 'A'] }
+        : kind === 'another autosave' ? { mode: 'queue-latest', queue, key }
+        : { queue, key },
+    });
+    const first = save.mutate('first');
+    const before = save.mutate('before');
+    const middle = other.mutate('middle');
+    const replaced = save.mutate('old');
+    const after = save.mutate('after');
+    await expect(replaced).rejects.toMatchObject({ message: 'Replaced' });
+    for (const name of ['first', 'before', 'middle', 'after']) {
+      await nextTask();
+      expect(writes.started.at(-1)).toBe(name);
+      writes.resolve(name);
+    }
+    await Promise.all([first, before, middle, after]);
+    expect(writes.started).toEqual(['first', 'before', 'middle', 'after']);
+  });
+
+  it('can replace across unrelated keys and never replaces an active request', async () => {
+    const queue = mutationQueue();
+    const writes = manualWrites();
+    const save = createMutation<string, string>({
+      mutationFn: writes.mutationFn,
+      concurrency: { mode: 'queue-latest', queue, key: (name) => name[0], debounce: 1 },
+    });
+    const first = save.mutate('A1');
+    await nextTask();
+    const old = save.mutate('A2');
+    const other = save.mutate('B1');
+    const last = save.mutate('A3');
+    await expect(old).rejects.toMatchObject({ message: 'Replaced' });
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B1']);
+    writes.resolve('A1');
+    writes.resolve('B1');
+    await nextTask();
+    writes.resolve('A3');
+    await Promise.all([first, other, last]);
+  });
+
+  it('keeps an unkeyed autosave submitted by a callback as the new head', async () => {
+    const queue = mutationQueue();
+    const sent: string[] = [];
+    const save = createMutation<string, void>({
+      mutationFn: async (name) => { sent.push(name); },
+      concurrency: { mode: 'queue-latest', queue },
+      onSuccess: (_, name) => {
+        if (name === 'one') {
+          void save.mutate('two');
+          void save.mutate('three');
+        }
+      },
+    });
+    await save.mutate('one');
+    await nextTask();
+    expect(sent).toEqual(['one', 'two', 'three']);
+  });
+});

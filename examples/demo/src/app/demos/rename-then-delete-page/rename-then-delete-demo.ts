@@ -28,7 +28,7 @@ export class RenameThenDeleteDemo {
   // #region code
   protected readonly renameQueued = mutation<string, string, Error>(
     (title, abortSignal) => this.queuedServer.rename(title, abortSignal),
-    { concurrency: this.todoWrites },
+    { concurrency: { mode: 'queue-latest', queue: this.todoWrites, debounce: 250 } },
   );
   // #endregion
   // #region code

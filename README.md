@@ -84,7 +84,8 @@ signals follow the latest call, and every call runs its callbacks, `isLatest` te
 
 `'parallel'` by default, `'queue'` to keep submission order, `'queue-latest'` to send only the
 latest version (autosave, with an optional debounce, per document with a key), `'drop'` against double
-submits (per row with `{ mode: 'drop', key }`).
+submits, and [`coalesce`](./docs/RECIPES.md#combining-patches) to combine pending PATCHes.
+Use `drop` per row with `{ mode: 'drop', key }`.
 A `mutationQueue()` orders writes across mutations (including `queue-latest` autosaves), and a key gives one queue per entity: the
 saves of one document stay in order, the other documents save at once. For a move between two documents,
 use `{ queue, keys: (move) => [move.from, move.to] }`. After a timeout, only the server

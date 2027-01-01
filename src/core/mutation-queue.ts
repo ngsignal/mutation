@@ -21,6 +21,8 @@ export interface QueueSettings {
   readonly debounce: number;
   /** A call that has to wait replaces the one of its key already waiting, which rejects with `'Replaced'`. */
   readonly keepsLatest: boolean;
+  /** A coalesced patch may absorb the first unsent call, even before the dispatch microtask. */
+  readonly coalesce?: boolean;
   /** A shared autosave can only replace its own calls, even if another mutation uses the same key. */
   readonly sharedOwner?: symbol;
 }
@@ -29,6 +31,7 @@ export interface QueueSettings {
 export interface WriteQueue {
   /** In call order. */
   readonly turns: ReadonlySet<Turn>;
+  waiting(key: unknown): QueuedCall | undefined;
   /**
    * Runs `task` once `sendableTurns()` lets it leave: the calls ahead have settled and run their
    * callbacks, so it can read what they stored, e.g. an id or an `ETag`.
@@ -157,9 +160,9 @@ export function createWriteQueue(): WriteQueue {
   // its callbacks, while the FIFO still keeps its turn until those callbacks have run.
   const lanes = new Map<unknown, Lane>();
 
-  function track(key: unknown, call: QueuedCall, debounce: number): void {
+  function track(key: unknown, call: QueuedCall, replaceHead: boolean): void {
     const lane = lanes.get(key) ?? { active: 0 };
-    const replaceable = debounce > 0 || lane.active > 0;
+    const replaceable = replaceHead || lane.active > 0;
     lane.active++;
     lanes.set(key, lane);
     if (replaceable) {
@@ -177,13 +180,14 @@ export function createWriteQueue(): WriteQueue {
 
   return {
     turns,
-    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, sharedOwner }: QueueSettings = IN_ORDER): Promise<T> {
+    waiting: (key) => lanes.get(key)?.waiting,
+    run<T>(key: unknown, task: () => Promise<T>, call: QueuedCall, { debounce, keepsLatest, sharedOwner, coalesce }: QueueSettings = IN_ORDER): Promise<T> {
       const { abortSignal, finished } = call;
       // `key()` may have reset the mutation.
       if (abortSignal.aborted) {
         return Promise.reject(abortSignal.reason);
       }
-      if (keepsLatest) track(key, call, debounce);
+      if (keepsLatest) track(key, call, debounce > 0 || !!coalesce);
       return new Promise<T>((resolve, reject) => {
         const turn: QueuedTurn = {
           key,

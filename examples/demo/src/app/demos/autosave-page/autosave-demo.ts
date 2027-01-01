@@ -16,6 +16,24 @@ export class AutosaveDemo implements OnInit {
   private readonly injector = inject(Injector);
   protected save!: MutationRef<Draft, void>;
 
+  // #region code
+  protected readonly patch = mutation(
+    (fields: { name?: string; city?: string }, signal) => this.server.patch(fields, signal),
+    {
+      concurrency: {
+        mode: 'coalesce',
+        debounce: 300,
+        merge: (waiting, next) => ({ ...waiting, ...next }),
+      },
+    },
+  );
+
+  protected editProfile(): void {
+    void this.patch.mutate({ name: 'Ada' });
+    void this.patch.mutate({ city: 'London' });
+  }
+  // #endregion
+
   ngOnInit(): void {
     // #region code
     // Each call carries the whole document, so a replaced call loses nothing. With the key, editing

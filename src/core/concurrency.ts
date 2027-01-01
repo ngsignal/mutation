@@ -28,6 +28,9 @@ export function createConcurrencyGate<TInput>(
     default:
       if ('mode' in concurrency) {
         if (concurrency.mode === 'drop') return createDropGate(concurrency.key);
+        if (concurrency.mode === 'coalesce') {
+          return createCoalescingGate(concurrency.merge, concurrency.debounce, concurrency.key);
+        }
         return createQueueLatestGate(concurrency.debounce, concurrency.key, concurrency.queue);
       }
       if ('keys' in concurrency && concurrency.keys) {
@@ -64,10 +67,7 @@ function createQueueLatestGate<TInput>(
   key: (input: TInput) => unknown = noKey,
   shared?: MutationQueue,
 ): ConcurrencyGate<TInput> {
-  // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
-  if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
-    throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
-  }
+  checkDebounce(debounce);
   const queue = shared ? writeQueueOf(shared) : createWriteQueue();
   const settings = { debounce, keepsLatest: !shared, sharedOwner: shared ? Symbol() : undefined };
   return {
@@ -93,5 +93,32 @@ function createDropGate<TInput>(keyOf: (input: TInput) => unknown): ConcurrencyG
       abortSignal.addEventListener('abort', unlock);
       return callAsPromise(task).finally(unlock);
     },
+  };
+}
+
+function checkDebounce(debounce: number): void {
+  // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
+  if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
+    throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
+  }
+}
+
+/** Merge before the new call becomes visible. A failed merge leaves the waiting call intact. */
+function createCoalescingGate<TInput>(
+  merge: (waiting: TInput, next: TInput) => TInput,
+  debounce = 0,
+  keyOf: (input: TInput) => unknown = noKey,
+): ConcurrencyGate<TInput> {
+  checkDebounce(debounce);
+  const queue = createWriteQueue();
+  const settings = { debounce, keepsLatest: true, coalesce: true };
+  return {
+    admit(next) {
+      const key = keyOf(next);
+      // This private queue only ever sees this gate's calls.
+      const waiting = queue.waiting(key) as GateCall<TInput> | undefined;
+      return { key, input: waiting ? merge(waiting.input, next) : next };
+    },
+    run: (task, call, key) => queue.run(key, task, call, settings),
   };
 }

@@ -50,7 +50,7 @@ export interface MutationCallbackContext {
  * Options of `mutation()`.
  *
  * Callbacks run once for every call that settles, superseded or not, except calls aborted by
- * `reset()` or destroy, or replaced by `'queue-latest'`. Only the latest call writes the signals. A callback that throws is
+ * `reset()` or destroy, or replaced by `'queue-latest'` or `'coalesce'`. Only the latest call writes the signals. A callback that throws is
  * reported to `ErrorHandler` and never changes the call's outcome.
  *
  * `TError` is an assertion, not a check: `error()` and `onError` receive whatever `mutationFn`
@@ -100,6 +100,13 @@ export interface MutationOptions<
     /** Reject only duplicates of an in-flight key. Read once before the call changes any state. */
     | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
     | QueueLatestConcurrency<TInput>
+    | {
+        readonly mode: 'coalesce';
+        /** Combine unsent inputs in submission order. Return a new input preserving the key. */
+        readonly merge: (waiting: TInput, next: TInput) => TInput;
+        readonly key?: (input: TInput) => string | number;
+        readonly debounce?: number;
+      }
     | MutationQueue
     | KeyedMutationQueue<TInput>
     /** Reserve all listed keys together in submission order. Return at least one key. */

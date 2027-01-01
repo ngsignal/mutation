@@ -41,7 +41,7 @@ argument.
 | `onSuccess?`  | `(output: TOutput, input: TInput, context: MutationCallbackContext) => void`   |
 | `onError?`    | `(error: TError, input: TInput, context: MutationCallbackContext) => void`     |
 | `onSettled?`  | `(output: TOutput \| undefined, error: TError \| undefined, input: TInput, context: MutationCallbackContext) => void` |
-| `concurrency?`| `'parallel' \| 'queue' \| 'queue-latest' \| 'drop' \| { mode: 'queue-latest', debounce?, key? } \| MutationQueue \| { queue, key }` (default `'parallel'`) |
+| `concurrency?` | [Concurrency modes](#concurrency), default `'parallel'` |
 | `injector?`   | `Injector`: creates the mutation outside an injection context (e.g. factory functions) |
 | `debugName?`  | `string`: names the state signals in Angular DevTools (`'save'` → `save.status`), the HTTP ones included |
 
@@ -117,7 +117,7 @@ onSuccess: (todo, title, { isLatest }) => {
 ```
 
 `onSettled` runs after the success or error callback, for cleanup either way (closing a modal,
-releasing a lock). Calls aborted by a reset or destroy, or replaced by `'queue-latest'`, run no callback.
+releasing a lock). Calls aborted by a reset or destroy, or replaced by `'queue-latest'` or `'coalesce'`, run no callback.
 
 ## Reading the state
 
@@ -167,6 +167,7 @@ What happens to a second call while one is still in flight:
 | `{ mode: 'drop', key }` | Rejects a duplicate in flight for that key. Other keys run at once. | Delete buttons in a list |
 | `{ queue, keys }` | Waits for every earlier call with any key in common. A call without a key remains a barrier. | Move a card between lists |
 | `{ mode: 'queue-latest', queue, key? }` | Replaces a waiting save of this mutation only up to the next conflicting write. | Autosave and delete |
+| `{ mode: 'coalesce', merge, key?, debounce? }` | Combines unsent inputs per key. Only the newest call receives the result. | Partial updates (PATCH) |
 
 Keyed modes compare keys like a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.
@@ -182,6 +183,19 @@ A call made after a reset waits for the aborted call in flight to settle. Pass t
 the request (the RxJS and HTTP variants do) so the queue frees up at once. The aborted write may still
 reach the server after the next one: see [late writes](./RECIPES.md#late-writes).
 
+### Combining partial updates
+
+`coalesce` calls `merge(waiting, next)` in submission order on a private queue per mutation.
+Even without a debounce, calls made before the dispatch microtask can combine. A debounce restarts
+on each incoming edit. A request already in flight is never included. Other keys run independently.
+
+Use pure synchronous functions. Keep the key stable and return a new input. A selector or merge
+that throws rejects the incoming call before admission and leaves the previous call untouched.
+The merged input reaches the signals, optimistic views, request and callbacks. Only the final
+call receives the result. Earlier promises reject with `Replaced` without callbacks.
+`wasNeverSent()` applies to the individual request. Its fields can still reach the server
+through the combined request. See [the recipe](./RECIPES.md#combining-patches).
+
 ## Cancellations
 
 Every cancellation rejects the call with an `AbortError`. Its message tells whether the write may
@@ -190,7 +204,7 @@ have reached the server:
 | Cancelled by                                      | Message                           | Write sent?                    |
 | ------------------------------------------------- | --------------------------------- | ------------------------------ |
 | `'drop'` or a busy key in keyed `'drop'`   | `'Dropped'`                       | No                             |
-| `concurrency: 'queue-latest'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
+| `'queue-latest'` or `'coalesce'`, replaced while waiting or during its `debounce` | `'Replaced'`, at once | No             |
 | `mutate()` after the injection context is destroyed | `'Destroyed'`                   | No                             |
 | `reset()`/destroy while queued or in its `debounce` | `'NotStarted'`, at once           | No                             |
 | `reset()`/destroy while in flight                 | `'Aborted'`, at once              | **Maybe**: the request had left |

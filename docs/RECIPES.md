@@ -230,6 +230,27 @@ moves cannot hold one key each while waiting for the other. The server still own
 Return a nonempty array of strings or numbers. The queue copies it once, ignores duplicates and
 rejects an empty array with `RangeError`. A waiting call releases all reservations on reset.
 
+### Combining patches
+
+One field changes at a time. Preserve earlier fields and let the latest value of each field win.
+
+```ts
+type Patch = { id: string; name?: string; city?: string };
+
+readonly edit = mutation((patch: Patch, signal) => this.api.patch(patch, signal), {
+  concurrency: {
+    mode: 'coalesce',
+    key: (patch) => patch.id,
+    merge: (waiting, next) => ({ ...waiting, ...next }),
+    debounce: 300,
+  },
+});
+```
+
+Editing the name then the city within 300 ms sends one PATCH. Ignore `Replaced` for the
+first call, since the combined request still carries its fields. This shallow merge fits
+independent fields. Keep ordered commands and writes that each need a response in a FIFO queue.
+
 ### Late writes
 
 After a reset, a timeout or a lost connection, the client stops waiting, but the server may still be

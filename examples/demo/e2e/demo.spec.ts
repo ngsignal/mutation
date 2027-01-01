@@ -129,3 +129,10 @@ test('a swap waits for the save on either document', async ({ page }) => {
   await page.getByRole('button', { name: 'Swap A and B' }).click();
   await expect(page.getByText('A: draft · B: edit 1')).toBeVisible();
 });
+
+test('two profile edits produce a single PATCH carrying both fields', async ({ page }) => {
+  await open(page, '/autosave');
+  await page.getByRole('button', { name: 'Edit name and city' }).click();
+  await expect(page.getByText('PATCH /profile {"name":"Ada","city":"London"} done')).toBeVisible();
+  await expect(page.getByText(/PATCH .* received/)).toHaveCount(1);
+});

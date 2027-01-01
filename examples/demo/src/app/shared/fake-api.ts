@@ -225,6 +225,11 @@ export function createFakeDocumentServer() {
         documents.update((current) => ({ ...current, [docId]: content }));
       }),
 
+    patch: (fields: { name?: string; city?: string }, abortSignal: AbortSignal) =>
+      requests.track('PATCH /profile ' + JSON.stringify(fields), abortSignal, () =>
+        delay(fields, 300, abortSignal),
+      ),
+
     swap: (abortSignal: AbortSignal): Promise<void> =>
       requests.track('POST /docs/swap', abortSignal, async () => {
         await delay(undefined, 300, abortSignal);

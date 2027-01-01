@@ -1226,3 +1226,85 @@ describe('drop per key', () => {
     expect(remove.isPending()).toBe(false);
   });
 });
+
+describe('coalescing pending patches', () => {
+  type Patch = { id: string; name?: string; city?: string };
+  const merge = (previous: Patch, next: Patch) => ({ ...previous, ...next });
+
+  it('sends one patch per key and exposes the combined input to readers and callbacks', async () => {
+    const sent: Patch[] = [];
+    const onSettled = vi.fn();
+    const save = createMutation<Patch, Patch>({
+      concurrency: { mode: 'coalesce', key: (p) => p.id, merge },
+      mutationFn: async (p) => { sent.push(p); return p; },
+      onSettled,
+    });
+    const first = save.mutate({ id: 'A', name: 'Ada' });
+    const independent = save.mutate({ id: 'B', name: 'Bob' });
+    const second = save.mutate({ id: 'A', city: 'Paris' });
+    const last = save.mutate({ id: 'A', city: 'Lyon' });
+    const combined = { id: 'A', name: 'Ada', city: 'Lyon' };
+    expect(save.input()).toEqual(combined);
+    expect(save.pendingInputs()).toEqual([{ id: 'B', name: 'Bob' }, combined]);
+    await expect(first).rejects.toMatchObject({ message: 'Replaced' });
+    expect(await second.catch(wasNeverSent)).toBe(true);
+    await expect(last).resolves.toEqual(combined);
+    await independent;
+    expect(sent).toEqual([{ id: 'B', name: 'Bob' }, combined]);
+    expect(onSettled).toHaveBeenCalledTimes(2);
+    expect(onSettled).toHaveBeenLastCalledWith(combined, undefined, combined, { isLatest: true });
+  });
+
+  it('never folds a sent patch into a later request, even on failure', async () => {
+    const first = createDeferred<void>();
+    const sent: number[] = [];
+    const save = createMutation<number, void>({
+      concurrency: { mode: 'coalesce', merge: (a, b) => a + b },
+      mutationFn: async (n) => { sent.push(n); if (n === 1) await first.promise; },
+    });
+    const active = save.mutate(1);
+    await nextTask();
+    void save.mutate(2);
+    const last = save.mutate(4);
+    expect(save.pendingInputs()).toEqual([1, 6]);
+    first.reject(new Error('failed'));
+    await expect(active).rejects.toThrow('failed');
+    await last;
+    expect(sent).toEqual([1, 6]);
+  });
+
+  it('leaves the waiting input and its promise alone if the reducer throws', async () => {
+    const save = createMutation<number, number>({
+      concurrency: { mode: 'coalesce', merge: () => { throw new Error('incompatible'); } },
+      mutationFn: async (n) => n,
+    });
+    const first = save.mutate(1);
+    const second = save.mutate(2);
+    expect(save.pendingInputs()).toEqual([1]);
+    expect(save.input()).toBe(1);
+    await expect(second).rejects.toThrow('incompatible');
+    await expect(first).resolves.toBe(1);
+  });
+
+  it('starts fresh after reset and restarts the delay on merge', async () => {
+    vi.useFakeTimers();
+    try {
+      const save = createMutation<number, number>({
+        concurrency: { mode: 'coalesce', debounce: 100, merge: (a, b) => a + b },
+        mutationFn: async (n) => n,
+      });
+      const old = save.mutate(1);
+      save.reset();
+      await expect(old).rejects.toMatchObject({ message: 'NotStarted' });
+      void save.mutate(2);
+      await vi.advanceTimersByTimeAsync(60);
+      const last = save.mutate(4);
+      await vi.advanceTimersByTimeAsync(99);
+      expect(save.isPending()).toBe(true);
+      await vi.advanceTimersByTimeAsync(1);
+      await expect(last).resolves.toBe(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

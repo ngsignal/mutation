@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Feature: Combine pending partial writes per key with `{ mode: 'coalesce', merge }`.
 - Feature: Share a `mutationQueue()` with `queue-latest` to order autosaves and deletes.
 - Feature: Use `{ queue, keys }` to order writes that touch several entities together.
 - Feature: Use `{ mode: 'drop', key }` to reject a double submit per entity.

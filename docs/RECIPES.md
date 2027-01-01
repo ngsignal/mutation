@@ -60,6 +60,20 @@ readonly users = predictedResource(this.source, {
 
 Nothing to roll back: a failed call leaves the view, and the row shows again in place.
 
+After a failure, the resource reloads once no call is pending. If edits keep coming on other rows,
+don't wait for them:
+
+```ts
+readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal), {
+  onError: () => {
+    if (this.renameUser.isPending()) this.source.reload();
+  },
+});
+```
+
+The pending edits stay visible, and the resource still reloads once they settle: a response that
+lands after the first reload may be older than what it brought.
+
 Two calls on the same user in flight at once reload the resource, since their responses may land out
 of order. To write every response, queue the mutations per user:
 

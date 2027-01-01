@@ -1175,28 +1175,54 @@ it('keeps the first and last of each burst per key, even when reusing an idle qu
 });
 
 describe('drop per key', () => {
-  it('drops only duplicates without changing tasks, signals or callbacks', async () => {
+  it('drops a call with the key of one in flight, until that one settles', async () => {
+    const remove = createMutation<string, string>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: async (id) => id,
+    });
+    const first = remove.mutate('a');
+    const duplicate = remove.mutate('a');
+    const other = remove.mutate('b');
+    await expect(duplicate).rejects.toMatchObject({ message: 'Dropped' });
+    expect(await duplicate.catch(wasNeverSent)).toBe(true);
+    await expect(Promise.all([first, other])).resolves.toEqual(['a', 'b']);
+    await expect(remove.mutate('a')).resolves.toBe('a');
+  });
+
+  it('leaves the signals, the callbacks and the pending tasks alone when it drops a call', async () => {
     const tasks = spyOnPendingTasks();
-    const key = vi.fn((id: number) => id);
     const onSettled = vi.fn();
-    const remove = createMutation<number, number>({
-      concurrency: { mode: 'drop', key },
+    const remove = createMutation<string, string>({
+      concurrency: { mode: 'drop', key: (id) => id },
       mutationFn: async (id) => id,
       onSettled,
     });
-    const first = remove.mutate(NaN);
-    const second = remove.mutate(0);
-    const duplicate = remove.mutate(NaN);
-    const zero = remove.mutate(-0);
-    expect(remove.pendingInputs()).toEqual([NaN, 0]);
-    expect(remove.input()).toBe(0);
+    const calls = [remove.mutate('a'), remove.mutate('b')];
+    void remove.mutate('a');
+    expect(remove.input()).toBe('b');
+    expect(remove.pendingInputs()).toEqual(['a', 'b']);
     expect(tasks).toHaveLength(2);
-    expect(key).toHaveBeenCalledTimes(4);
-    await expect(duplicate).rejects.toMatchObject({ message: 'Dropped' });
-    expect(await zero.catch(wasNeverSent)).toBe(true);
-    await Promise.all([first, second]);
+    await Promise.all(calls);
     expect(onSettled).toHaveBeenCalledTimes(2);
-    await expect(remove.mutate(0)).resolves.toBe(0);
+  });
+
+  it.each([
+    [NaN, NaN],
+    [0, -0],
+  ])('compares keys like a Map: %s and %s are the same', async (key, sameKey) => {
+    const remove = createMutation<number, number>({
+      concurrency: { mode: 'drop', key: (id) => id },
+      mutationFn: async (id) => id,
+    });
+    void remove.mutate(key);
+    await expect(remove.mutate(sameKey)).rejects.toMatchObject({ message: 'Dropped' });
+  });
+
+  it('reads the key once per call', async () => {
+    const key = vi.fn((id: string) => id);
+    const remove = createMutation<string, string>({ concurrency: { mode: 'drop', key }, mutationFn: async (id) => id });
+    await remove.mutate('a');
+    expect(key).toHaveBeenCalledOnce();
   });
 
   it('keeps the new holder after a reset and a late response for the same key', async () => {

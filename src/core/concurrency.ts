@@ -6,10 +6,16 @@ interface GateCall<TInput> extends QueuedCall {
   readonly input: TInput;
 }
 
+/** A call let in, with the key its gate gets back in `run()`. */
+export interface Admission<TInput> {
+  readonly input: TInput;
+  readonly key?: unknown;
+}
+
 /** A concurrency mode: it frees what it holds by itself, when the call settles or aborts. */
 export interface ConcurrencyGate<TInput> {
   /** False drops the call. Throws what the caller's `key` throws: the call then starts, and fails with it. */
-  admit(input: TInput): false | { input: TInput; key?: unknown };
+  admit(input: TInput): Admission<TInput> | false;
   run<T>(task: () => Promise<T>, call: GateCall<TInput>, key?: unknown): Promise<T>;
 }
 

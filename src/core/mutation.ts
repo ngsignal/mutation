@@ -10,7 +10,7 @@ import {
 import { markMaybeSent, neverSentError, wasNeverSent } from './abort-error.js';
 import { openCallChannel, type Outcome } from './call-listeners.js';
 import { createCallTracker, type Call } from './call-tracker.js';
-import { createConcurrencyGate } from './concurrency.js';
+import { createConcurrencyGate, type Admission } from './concurrency.js';
 import { resolveInjector } from './injector.js';
 import {
   noExtraContext,
@@ -165,7 +165,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   }
 
   /** A `key` that throws fails the call once started, so that `error()` and `onError` show it. */
-  function admit(input: TInput): { admission: ReturnType<typeof gate.admit>; failure?: { error: unknown } } {
+  function admit(input: TInput): { admission: Admission<TInput> | false; failure?: { error: unknown } } {
     try {
       return { admission: gate.admit(input) };
     } catch (error) {

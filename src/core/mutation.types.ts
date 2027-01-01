@@ -24,6 +24,12 @@ export interface KeyedMutationQueue<TInput> {
 export interface QueueLatestConcurrency<TInput = unknown> {
   readonly mode: 'queue-latest';
   /**
+   * A `mutationQueue()`, to order the saves with the other writes given the same one, e.g. a delete: it
+   * waits for the saves ahead, their `debounce` included. A save made after one of these writes never
+   * replaces a save made before it. Without it, the saves are only ordered with each other.
+   */
+  readonly queue?: MutationQueue;
+  /**
    * Milliseconds a call waits after its `mutate()` before it is sent, e.g. to save once typing
    * pauses. A newer call made meanwhile replaces it. The wait overlaps the call in flight: a call
    * leaves once both are over. The call counts as pending from `mutate()`. From 0 to 2^31 - 1, the
@@ -90,7 +96,7 @@ export interface MutationOptions<
    * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
    * same, each call waiting `debounce` ms after its `mutate()` before it is sent, and `maxWait` ms at
    * most if edits never pause. Add a `key` when the mutation saves several documents: each one then
-   * has its own waiting call.
+   * has its own waiting call, and a `queue` to order the saves with other writes, e.g. a delete.
    *
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
    * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the

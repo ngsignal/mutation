@@ -123,6 +123,7 @@ Choose what overlapping calls do with the `concurrency` option:
 | The same, at least every 5 s        | `{ mode: 'queue-latest', debounce: 500, maxWait: 5000 }` |
 | Order the writes of several mutations | a shared `mutationQueue()`             |
 | Order them per entity               | `{ queue, key: (doc) => doc.id }`        |
+| Order an autosave with a delete     | `{ mode: 'queue-latest', queue, key: (doc) => doc.id }` |
 
 The [API reference](./docs/API.md#concurrency) details each mode.
 

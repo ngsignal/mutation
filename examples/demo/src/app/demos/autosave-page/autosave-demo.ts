@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, Injector, OnInit, inject, input } from '@angular/core';
-import { MutationRef, mutation } from '@ngsignal/mutation';
+import { MutationRef, mutation, mutationQueue } from '@ngsignal/mutation';
 import { ActivityLog } from '../../shared/activity-log';
 import { Draft, createFakeDocumentServer } from '../../shared/fake-api';
 
@@ -15,6 +15,14 @@ export class AutosaveDemo implements OnInit {
   protected readonly server = createFakeDocumentServer();
   private readonly injector = inject(Injector);
   protected save!: MutationRef<Draft, void>;
+  // #region code
+  private readonly docWrites = mutationQueue();
+  // The same queue: a delete waits for the saves made before it. Without a key, it waits for every document.
+  protected readonly removeAll = mutation<void, void>(
+    (_, abortSignal) => this.server.removeAll(abortSignal),
+    { concurrency: this.docWrites },
+  );
+  // #endregion
 
   ngOnInit(): void {
     // #region code
@@ -27,6 +35,7 @@ export class AutosaveDemo implements OnInit {
       {
         concurrency: {
           mode: 'queue-latest',
+          queue: this.docWrites,
           debounce: this.debounce(),
           maxWait: 3000,
           key: (draft) => draft.docId,

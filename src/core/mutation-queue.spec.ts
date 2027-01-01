@@ -12,6 +12,7 @@ import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, 
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
+import type { QueueLatestConcurrency } from './mutation.types';
 
 let httpTesting: HttpTestingController;
 
@@ -560,6 +561,112 @@ describe('mutationQueue() properties', () => {
         expect(overlappingConflicts(run.calls)).toEqual([]);
         expect(wronglyStarted(run.calls)).toEqual([]);
         expect(results.map(describeOutcome)).toEqual(run.calls.map(expectedOutcome));
+      }),
+    );
+  });
+});
+
+describe("concurrency: { mode: 'queue-latest', queue }", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  const key = (input: string) => input[0];
+
+  function createWrites(save: Partial<QueueLatestConcurrency<string>>, remove: 'keyed' | 'unkeyed' | 'another autosave' = 'keyed') {
+    const queue = mutationQueue();
+    const sent: string[] = [];
+    const mutationFn = async (input: string) => {
+      sent.push(input);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      return input;
+    };
+    const removeConcurrency = {
+      keyed: { queue, key },
+      unkeyed: queue,
+      'another autosave': { mode: 'queue-latest', queue, key } as const,
+    }[remove];
+    return {
+      sent,
+      save: createMutation<string, string>({ mutationFn, concurrency: { mode: 'queue-latest', queue, key, ...save } }),
+      remove: createMutation<string, string>({ mutationFn, concurrency: removeConcurrency }),
+    };
+  }
+
+  it('sends a save still in its debounce before the delete made after it, without holding the other keys', async () => {
+    const { sent, save, remove } = createWrites({ debounce: 300 });
+
+    void save.mutate('A: edit');
+    await vi.advanceTimersByTimeAsync(100);
+    void remove.mutate('A: delete');
+    void remove.mutate('B: delete');
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(sent).toEqual(['B: delete']);
+    await vi.advanceTimersByTimeAsync(300);
+    expect(sent).toEqual(['B: delete', 'A: edit', 'A: delete']);
+  });
+
+  it.each(['keyed', 'unkeyed', 'another autosave'] as const)('never replaces a save made before the write of another mutation: %s', async (kind) => {
+    const { sent, save, remove } = createWrites({ debounce: 300 }, kind);
+
+    const before = save.mutate('A: before');
+    void remove.mutate('A: other');
+    const replaced = save.mutate('A: replaced');
+    void save.mutate('A: after');
+
+    await expect(replaced).rejects.toThrow('Replaced');
+    await vi.runAllTimersAsync();
+    await expect(before).resolves.toBe('A: before');
+    expect(sent).toEqual(['A: before', 'A: other', 'A: after']);
+  });
+
+  it('sends the first save a callback makes: the call that just settled no longer counts', async () => {
+    const sent: string[] = [];
+    const save = createMutation<string, void>({
+      concurrency: { mode: 'queue-latest', queue: mutationQueue() },
+      mutationFn: async (input) => void sent.push(input),
+      onSuccess: (_, input) => {
+        if (input === 'first') {
+          void save.mutate('second');
+          void save.mutate('third');
+        }
+      },
+    });
+
+    void save.mutate('first');
+    await vi.runAllTimersAsync();
+
+    expect(sent).toEqual(['first', 'second', 'third']);
+  });
+
+  it('sends each key in call order and only skips a save followed by a newer one, whatever the timing', async () => {
+    const callArb = fc.record({
+      kind: fc.constantFrom('save', 'save', 'remove'),
+      doc: fc.constantFrom('A', 'B'),
+      gap: fc.constantFrom(0, 20, 100, 350),
+    });
+
+    await fc.assert(
+      fc.asyncProperty(fc.array(callArb, { maxLength: 15 }), fc.constantFrom(0, 300), async (calls, debounce) => {
+        const writes = createWrites({ debounce });
+        const made: string[] = [];
+        for (const [index, { kind, doc, gap }] of calls.entries()) {
+          const input = `${doc}: ${kind} ${index}`;
+          made.push(input);
+          void writes[kind as 'save' | 'remove'].mutate(input);
+          await vi.advanceTimersByTimeAsync(gap);
+        }
+        await vi.runAllTimersAsync();
+
+        for (const doc of ['A', 'B']) {
+          const ofDoc = made.filter((input) => key(input) === doc);
+          const sentOfDoc = writes.sent.filter((input) => key(input) === doc);
+          expect(sentOfDoc).toEqual(ofDoc.filter((input) => sentOfDoc.includes(input)));
+          const skipped = ofDoc.filter((input) => !sentOfDoc.includes(input));
+          for (const input of skipped) {
+            expect([input, ofDoc[ofDoc.indexOf(input) + 1]]).toEqual([expect.stringContaining('save'), expect.stringContaining('save')]);
+          }
+        }
       }),
     );
   });

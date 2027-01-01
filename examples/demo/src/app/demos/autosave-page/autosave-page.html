@@ -4,7 +4,8 @@
   keeps the saves in order and skips the versions overtaken while a save is in flight. With a
   <code>debounce</code>, a save also waits for a pause in typing, and with a
   <code>maxWait</code>, no longer than that if you never pause. With a <code>key</code>, one
-  mutation saves several documents, each at its own pace.
+  mutation saves several documents, each at its own pace. Type, then delete both at once: they share
+  a <code>queue</code>, so the last save leaves first and can't create a deleted document again.
   <a href="https://github.com/ngsignal/mutation/blob/main/examples/demo/src/app/demos/autosave-page/autosave-demo.ts">Source</a>
 </p>
 

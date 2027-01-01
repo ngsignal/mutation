@@ -4,8 +4,8 @@
 
 # @ngsignal/mutation
 
-An Angular low-level Signal-based primitive for mutations<br>
-POST · PUT · PATCH · DELETE
+The write side of Angular's <code>resource()</code> and <code>httpResource()</code><br>
+POST · PUT · PATCH · DELETE, with their state as signals
 
 <a href="https://ngsignal.github.io/mutation/"><img src="https://img.shields.io/badge/%F0%9F%9A%80%20Live%20demo-AB2599?style=for-the-badge" alt="Live demo" height="32"></a>
 <a href="https://stackblitz.com/github/ngsignal/mutation/tree/demo/examples/demo"><img src="https://img.shields.io/badge/Open%20in%20StackBlitz-4823DD?style=for-the-badge&logo=stackblitz&logoColor=white" alt="Open in StackBlitz" height="32"></a>
@@ -21,15 +21,58 @@ POST · PUT · PATCH · DELETE
 
 </div>
 
+```ts
+import { httpMutation } from '@ngsignal/mutation/http';
+
+@Component({
+  selector: 'app-new-user',
+  template: `
+    <input #name />
+    <button (click)="createUser.mutate({ name: name.value })" [disabled]="createUser.isPending()">Create</button>
+    @if (createUser.isError()) {
+      <p role="alert">The user could not be created.</p>
+    }
+  `,
+})
+export class NewUser {
+  readonly createUser = httpMutation<UserDraft, User>((draft) => ({ method: 'POST', url: '/api/users', body: draft }));
+}
+```
+
 ## Why
 
-With signals, Angular turns async work into state you read in templates: `resource()` exposes a
-read's status, value and error. Writes, the side effects on the server, have no equivalent:
-`resource()` is [meant for reads](https://angular.dev/api/core/resource) and would abort them.
+`resource()` turns a read into signals, but it is
+[not meant for writes](https://angular.dev/api/core/resource): it aborts the load in progress when a
+new one starts. So each write gets its state by hand:
 
-`mutation()` brings the same model to writes: each call goes through a small state machine
-(idle, pending, success or error) exposed as signals, and returns a promise. It stays a
-primitive: no cache, no retry, and [recipes](./docs/RECIPES.md) for the rest.
+```ts
+private readonly http = inject(HttpClient);
+private readonly destroyRef = inject(DestroyRef);
+private readonly pendingCalls = signal(0);
+private latestCall = 0;
+readonly isPending = computed(() => this.pendingCalls() > 0);
+readonly user = signal<User | undefined>(undefined);
+readonly error = signal<unknown>(undefined);
+
+createUser(draft: UserDraft): void {
+  const call = ++this.latestCall;
+  this.pendingCalls.update((count) => count + 1);
+  this.error.set(undefined);
+  this.http
+    .post<User>('/api/users', draft)
+    .pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => this.pendingCalls.update((count) => count - 1)),
+    )
+    .subscribe({
+      next: (user) => call === this.latestCall && this.user.set(user),
+      error: (error: unknown) => call === this.latestCall && this.error.set(error),
+    });
+}
+```
+
+A mutation does this in one declaration, and adds a promise, a reset, callbacks and
+[concurrency modes](#concurrency).
 
 ## Install
 
@@ -37,126 +80,92 @@ primitive: no cache, no retry, and [recipes](./docs/RECIPES.md) for the rest.
 npm install @ngsignal/mutation
 ```
 
-Requires Angular 21.2 or later in the 21.x series, or Angular 22.
+Requires Angular 21.2 or later in the 21.x series, or Angular 22. No dependencies, and about 3 kB
+minified and gzipped for `mutation()`, 4 kB for `httpMutation()`.
 
-## Quick start
+## Three functions, one API
+
+| You have                       | Use              | Import from                       |
+| ------------------------------ | ---------------- | --------------------------------- |
+| A function returning a promise | `mutation()`     | `@ngsignal/mutation`              |
+| An HTTP request to describe    | `httpMutation()` | `@ngsignal/mutation/http`         |
+| A service returning Observables | `rxMutation()`  | `@ngsignal/mutation/rxjs-interop` |
+
+React to the result in callbacks, or await `mutate()`:
 
 ```ts
-import { Component, inject, signal } from '@angular/core';
-import { mutation } from '@ngsignal/mutation';
+readonly createUser = mutation((draft: UserDraft, abortSignal) => this.api.createUser(draft, abortSignal), {
+  onSuccess: (created) => this.users.update((list) => [...list, created]),
+});
 
-@Component({
-  selector: 'app-new-user',
-  template: `
-    <input #name />
-    <button (click)="create({ name: name.value })" [disabled]="createUser.isPending()">Create</button>
-    @if (createUser.error(); as error) {
-      <p role="alert">{{ error }}</p>
-    }
-  `,
-})
-export class NewUserComponent {
-  private readonly api = inject(UserApi);
-  readonly users = signal<User[]>([]);
-
-  readonly createUser = mutation((user: NewUser, abortSignal) => this.api.createUser(user, abortSignal), {
-    onSuccess: (created) => this.users.update((list) => [...list, created]),
-  });
-
-  create(user: NewUser): void {
-    this.createUser.mutate(user);
-  }
+async createAndOpen(draft: UserDraft): Promise<void> {
+  const created = await this.createUser.mutate(draft);
+  await this.router.navigate(['/users', created.id]);
 }
 ```
 
-`mutate()` also returns a promise of the result, for `await` at the call site.
+## Concurrency
 
-## Features
-
-### Overlapping calls all complete
-
-A new call never aborts the previous one: its write may already have reached the server. The
-signals follow the latest call, and every call runs its callbacks, `isLatest` telling them apart.
+A new call never aborts the previous one, which may already have reached the server. The signals
+follow the latest call, and every call runs its callbacks:
 
 <img src="./docs/assets/stale-response.gif" alt="A double click: both calls complete, the state shows the latest, both run onSuccess" width="640">
 
-### Concurrency, per entity
+Choose what overlapping calls do with the `concurrency` option:
 
-`'parallel'` by default, `'queue'` to keep submission order, `'queue-latest'` to send only the
-latest version (autosave, with an optional debounce, per document with a key), `'drop'` against double
-submits (per row with `{ mode: 'drop', key }`).
-A `mutationQueue()` orders writes across mutations (including `queue-latest` autosaves), and a key gives one queue per entity: the
-saves of one document stay in order, the other documents save at once. For a move between two documents,
-use `{ queue, keys: (move) => [move.from, move.to] }`. After a timeout, only the server
-can refuse [a late write](./docs/RECIPES.md#late-writes).
+| You want to                         | `concurrency`                            |
+| ----------------------------------- | ---------------------------------------- |
+| Send independent writes at once     | `'parallel'` (default)                   |
+| Keep writes in order                | `'queue'`                                |
+| Ignore a double submit              | `'drop'`                                 |
+| Ignore it per row of a list         | `{ mode: 'drop', key: (id) => id }`      |
+| Autosave the latest version         | `'queue-latest'`                         |
+| Autosave once typing pauses         | `{ mode: 'queue-latest', debounce: 500 }` |
+| Order the writes of several mutations, autosaves included | a shared `mutationQueue()`             |
+| Order them per entity               | `{ queue, key: (doc) => doc.id }`        |
 
-```ts
-private readonly docWrites = mutationQueue();
+The [API reference](./docs/API.md#concurrency) details each mode.
 
-readonly save = mutation((draft: Draft, abortSignal) => this.api.save(draft, abortSignal), {
-  concurrency: { queue: this.docWrites, key: (draft) => draft.docId },
-});
-```
+## Optimistic updates
 
-### Optimistic updates, nothing to roll back
-
-`predictedResource()` (experimental) shows the pending calls over a `resource()`: a rename shows at
-once, a deleted row hides. Once a call succeeds, the server's response is written into the resource.
-A failed one leaves the view, and the resource reloads. See
-[the recipe](./docs/RECIPES.md#optimistic-updates).
+`predictedResource()` (experimental) shows pending writes over a `resource()`. There is nothing to
+roll back: a failed write leaves the view.
 
 ```ts
-import { mutation, predictedResource, remove, update } from '@ngsignal/mutation';
-
-readonly renameUser = mutation((user: User, abortSignal) => this.api.renameUser(user, abortSignal));
-readonly deleteUser = mutation((user: User, abortSignal) => this.api.deleteUser(user.id, abortSignal));
-
-private readonly source = resource({ loader: ({ abortSignal }) => this.api.fetchUsers(abortSignal) });
-
-readonly users = predictedResource(this.source, {
+readonly users = predictedResource(this.usersResource, {
   key: 'id',
   mutations: [update(this.renameUser), remove(this.deleteUser)],
 });
 ```
 
-### HttpClient, with progress
+See [the recipe](./docs/RECIPES.md#optimistic-updates), or
+[try it](https://ngsignal.github.io/mutation/optimistic).
 
-`httpMutation()` takes a request description, like `httpResource()`, and exposes the status
-code, the headers and the upload and download progress as signals. `rxMutation()` takes any
-Observable, e.g. an existing service. Upload progress needs `withXhr()` on Angular 22: see
-[the recipe](./docs/RECIPES.md#upload-progress).
+## Also included
 
-```ts
-readonly uploadAvatar = httpMutation<File, User>((file) => ({
-  method: 'POST',
-  url: '/api/avatar',
-  body: file,
-  reportProgress: true,
-}));
-```
+- **Lists**: `pendingInputs()` tells which rows are being written, with one mutation for all.
+- **Cancellation**: `reset()` and destroy abort the calls in flight, and `wasNeverSent(error)` tells
+  when a rollback is safe.
+- **Leaving a page**: a [`MutationScope`](./docs/RECIPES.md#leaving-a-page-while-writes-are-pending)
+  tells a route guard whether writes are pending or failed.
+- **HTTP details**: status code, headers and [progress](./docs/RECIPES.md#upload-progress), as signals.
+- **SSR**: rendering waits for the calls in flight.
 
-```html
-@if (uploadAvatar.uploadProgress(); as p) {
-  <progress [value]="p.loaded" [max]="p.total"></progress>
-}
-```
+## Compared with other libraries
 
-### And also
+|                      | `@ngsignal/mutation`          | [TanStack Query](https://tanstack.com/query) | [NgRx Toolkit](https://ngrx-toolkit.angulararchitects.io/) |
+| -------------------- | ----------------------------- | -------------------------------- | --------------------------- |
+| Scope                | Writes                        | Reads, cache and writes          | SignalStore extensions      |
+| Requires             | Angular                       | Angular, a `QueryClient`         | Angular, NgRx, RxJS         |
+| Overlapping calls    | Parallel by default           | Parallel by default              | Queued by default           |
+| Order per entity     | A key read from each call     | One `scope` per mutation         | Not built in                |
+| Aborts the request   | On `reset()` or destroy       | No                               | On destroy, or a newer call with `switchOp` |
+| Optimistic updates   | Declared on the resource      | In the cache with a rollback, or from `variables` | Not built in |
+| Cache, retry, offline | No                           | Yes                              | No                          |
 
-- **Per-row pending state**: `pendingInputs()` lists the inputs of every call in flight, so one
-  mutation can drive a whole list.
-- **Safe rollbacks**: `reset()` or destroy aborts the calls in flight, and `wasNeverSent(error)`
-  tells whether a write may have reached the server.
-- **Leave-page guard**: `provideMutationScope()` in a route's providers, and
-  `inject(MutationScope)` tells a `canDeactivate` guard whether writes are pending (debounced ones
-  included) or failed. Optionally guards closing the tab too.
-- **Typed state**: `snapshot()` as a discriminated union for `@switch`, `hasValue()` as a type
-  guard.
-- **SSR-ready, no dependencies**: calls in flight hold `PendingTasks`. RxJS and
-  `@angular/common` are optional peers, loaded only by the secondary entry points.
-
-Every option and member is in the [API reference](./docs/API.md). The [recipes](./docs/RECIPES.md)
-cover optimistic updates, Signal Forms, testing and more.
+Choose TanStack Query for a cache shared across the app, NgRx Toolkit if you already use the
+SignalStore. [More on the differences](./docs/ARCHITECTURE.md#why-not-tanstack-query). Something wrong
+or outdated? [Open an issue](https://github.com/ngsignal/mutation/issues).
 
 ## Status
 

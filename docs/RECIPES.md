@@ -546,7 +546,8 @@ readonly saveSettings = rxMutation((settings: Settings) =>
 ### Describing an HTTP request
 
 `httpMutation()` takes the same request description as `httpResource()`, with a required
-`method`. It sends it through `HttpClient`, so interceptors apply. Requires `provideHttpClient()`.
+`method`. It sends it through `HttpClient`, so interceptors apply. Angular
+provides it by default: call `provideHttpClient()` only to configure it, e.g. with interceptors.
 
 ```ts
 import { httpMutation } from '@ngsignal/mutation/http';

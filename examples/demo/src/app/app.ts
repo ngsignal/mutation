@@ -42,7 +42,6 @@ const NAV_GROUPS: readonly { heading: string; isApi?: true; links: readonly NavL
       { path: '/autosave', label: 'Autosave' },
       { path: '/leaving-a-page', label: 'Leaving a page' },
       { path: '/rename-then-delete', label: 'Rename, then delete' },
-      { path: '/save-per-document', label: 'Save per document' },
       { path: '/late-writes', label: 'Late writes' },
       { path: '/refresh', label: 'Refresh a resource()' },
       { path: '/optimistic', label: 'Optimistic update' },

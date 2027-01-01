@@ -116,6 +116,14 @@ function trackCalls(
   const { confirmed, reloadWanted } = tracking;
   const contention = trackContention(view);
   const outdated = trackOutdatedCalls(view, confirmed, injector);
+  effect(
+    () => {
+      if (source.isLoading()) {
+        untracked(() => contention.loadStarted());
+      }
+    },
+    { injector },
+  );
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {

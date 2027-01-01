@@ -39,9 +39,10 @@ the [API reference](./API.md#writing-or-reloading); here is why.
 - **Contention.** Calls in flight at the same time may land out of order, so the last response may
   carry an older write. Calls on different entities commute, and a commit only writes its entity, so
   only a call on the same key is a conflict, in the sense of transaction schedules. Creations have
-  no row yet: they contend for the end of the list. A call sent before the view was created always
-  counts as a conflict: the view missed the calls it overlapped. A write also joins an older
-  prediction on its key that still awaits a reload, which would mask its response.
+  no row yet: they contend for the end of the list. A call sent before the view was created or a
+  load started always counts as a conflict: the source may hold a newer write, another user's
+  included. A write also joins an older prediction on its key that still awaits a reload, which
+  would mask its response.
 - **Params.** Creations have no key to tell one list from the next, so the view leaves out the ones
   it knew when the source turned `'loading'`, which a reload (`'reloading'`) never does.
 - **No flash.** A call leaves `pendingInputs()` before its callbacks, so `createMutation()` tells the

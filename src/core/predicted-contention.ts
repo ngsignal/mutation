@@ -45,7 +45,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
   }
   const pendingIds = () => new Set(changes.flatMap(pendingCalls).map((call) => ids.get(call)));
 
-  // The calls already pending when it was created count as in flight since ever: it missed their start.
+  // The view missed when the calls already pending left: they count as sent before its source.
   for (const change of changes) {
     for (const call of pendingCalls(change)) {
       // Known already if its mutation is listed twice, e.g. in an `insert()` and an `update()`.
@@ -63,9 +63,10 @@ export function trackContention({ changes, key }: KeyedChanges) {
   function prune(): void {
     const pending = pendingIds();
     let earliest = Infinity;
-    for (const id of pending) {
-      const flight = id && flights.get(id);
-      if (flight) earliest = Math.min(earliest, flight.sentAt);
+    for (const [id, { sentAt }] of flights) {
+      if (pending.has(id)) {
+        earliest = Math.min(earliest, sentAt);
+      }
     }
     for (const [id, { landedAt }] of flights) {
       if (!pending.has(id) && (landedAt === NOT_LANDED || landedAt <= earliest)) {
@@ -86,7 +87,7 @@ export function trackContention({ changes, key }: KeyedChanges) {
       }
     },
     sent(change: Change, call: CallRef): void {
-      // In place of the flight "since ever" of a call that waited its turn when the view was created.
+      // Replaces `SENT_BEFORE_SOURCE` for a call that still waited its turn when the view was created.
       flights.set(idOf(call), { keys: touched(change, [call.input]), sentAt: ++clock, landedAt: NOT_LANDED });
     },
     landed(call: CallRef): void {
@@ -109,13 +110,15 @@ export function trackContention({ changes, key }: KeyedChanges) {
       }
       const ownKeys = touchedOnceSettled(change, settled);
       const sharesKey = (keys: readonly unknown[]) => keys.some((otherKey) => ownKeys.includes(otherKey));
-      // An aborted call may have left the pending ones before its abort is told.
       const pending = pendingIds();
-      for (const [id, other] of flights) {
-        if (other === own || (other.landedAt === NOT_LANDED && !pending.has(id))) continue;
-        if (other.sentAt < own.landedAt && other.landedAt > own.sentAt && sharesKey(other.keys)) return true;
-      }
-      return awaiting.some((previous) => sharesKey(touched(previous.change, [previous.call.input])));
+      const conflicts = ([id, other]: readonly [symbol, Flight]) =>
+        other !== own &&
+        // An aborted call may have left the pending ones before its abort is told.
+        (other.landedAt !== NOT_LANDED || pending.has(id)) &&
+        other.sentAt < own.landedAt &&
+        other.landedAt > own.sentAt &&
+        sharesKey(other.keys);
+      return Array.from(flights).some(conflicts) || awaiting.some((previous) => sharesKey(touched(previous.change, [previous.call.input])));
     },
     /**
      * Records what a settled call touched, for the calls still in flight: two updates of different

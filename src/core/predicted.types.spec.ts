@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { PredictedKeyField, PredictedOutput } from './predicted.types';
+import type { PredictedKey, PredictedKeyField, PredictedOutput } from './predicted.types';
 
 interface User {
   id: string;
@@ -11,6 +11,12 @@ interface User {
 describe('PredictedKeyField', () => {
   it('only takes the fields that hold a string or a number', () => {
     expectTypeOf<PredictedKeyField<User>>().toEqualTypeOf<'id' | 'age'>();
+  });
+});
+
+describe('PredictedKey', () => {
+  it('accepts an array held by a field, of any length', () => {
+    expectTypeOf<string[]>().toExtend<PredictedKey>();
   });
 });
 

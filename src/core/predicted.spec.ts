@@ -1158,6 +1158,14 @@ describe('types', () => {
       predictedResource(seats, { key: ['row', 'seat'], mutations: [remove(bySwappedSeat)] });
       // @ts-expect-error a field of the key missing
       predictedResource(seats, { key: ['row', 'seat'], mutations: [remove(byRow)] });
+      predictedResource(seats, { key: (seat) => [seat.row!, seat.seat!], mutations: [remove(bySeat), remove(byReadonlySeat)] });
+      predictedResource(seats, { key: ({ row, seat }) => (row && seat ? [row, seat] : undefined), mutations: [remove(bySeat)] });
+      // @ts-expect-error the same, read by a function
+      predictedResource(seats, { key: (seat) => [seat.row!, seat.seat!], mutations: [remove(bySwappedSeat)] });
+      // @ts-expect-error the same, when the function may return no key
+      predictedResource(seats, { key: ({ row, seat }) => (row && seat ? [row, seat] : undefined), mutations: [remove(bySwappedSeat)] });
+      // @ts-expect-error a part of the key missing, read by a function
+      predictedResource(seats, { key: (seat) => [seat.row!, seat.seat!], mutations: [remove(byRow)] });
       // @ts-expect-error not a field of the entity
       predictedResource(source, { key: 'nmae', mutations: [] });
       // @ts-expect-error a field that isn't a string or a number

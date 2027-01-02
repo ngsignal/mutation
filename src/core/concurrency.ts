@@ -1,7 +1,6 @@
 import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall } from './mutation-queue.js';
 import type { MutationConcurrency, QueueConcurrency, QueueLatestConcurrency } from './mutation.types.js';
 
-/** What a gate knows of a call: the queue key comes from its input. */
 interface GateCall<TInput> extends QueuedCall {
   readonly input: TInput;
 }
@@ -48,7 +47,6 @@ function createQueueGate<TInput>({ queue: shared, key }: QueueConcurrency<TInput
 /** The longest delay `setTimeout()` takes, about 24.8 days: it runs at once past it. */
 const MAX_TIMER_DELAY = 2 ** 31 - 1;
 
-/** `'queue-latest'` and its settings: a single waiting slot per key, in a queue of its own or a shared one. */
 function createQueueLatestGate<TInput>({
   debounce = 0,
   maxWait = Infinity,

@@ -37,7 +37,6 @@ export interface CallListener {
   aborted(call: CallRef): void;
 }
 
-/** The calls of one mutation, for its views. */
 interface CallChannel {
   readonly listeners: Set<CallListener>;
   readonly pendingCalls: () => readonly CallRef[];

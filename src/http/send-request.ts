@@ -22,7 +22,6 @@ interface HttpClientLooselyTypedFields {
   referrerPolicy?: ReferrerPolicy;
 }
 
-/** Sends a request description through `HttpClient`, observing every event. */
 export function sendRequest(
   http: HttpClient,
   { method, url, ...requestOptions }: HttpMutationRequest,

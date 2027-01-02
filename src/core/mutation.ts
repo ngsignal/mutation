@@ -61,7 +61,6 @@ export function mutation<TInput, TOutput, TError>(
   });
 }
 
-/** Shared by `mutation()` and its adapters. */
 export function createMutation<TInput, TOutput, TError, TExtra extends object>(
   injector: Injector,
   options: MutationAdapterOptions<TInput, TOutput, TError, TExtra>,

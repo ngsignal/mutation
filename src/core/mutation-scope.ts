@@ -1,6 +1,6 @@
 import { computed, DestroyRef, DOCUMENT, inject, PLATFORM_ID, signal, untracked, type Provider, type Signal } from '@angular/core';
 
-/** What a mutation reports to its scope. Not exported from any entry point. */
+/** What a mutation reports to its scope. */
 export interface ScopeMembership {
   /**
    * Counts one pending call, here and in the scopes above, until the returned function is called.
@@ -57,7 +57,7 @@ export function provideMutationScope(options: MutationScopeOptions = {}): Provid
   return { provide: MutationScope, useFactory: () => createMutationScope(options) };
 }
 
-/** What `MutationScope` is at runtime. Not exported from any entry point. */
+/** What `MutationScope` is at runtime. */
 class PendingCallsScope extends MutationScope implements ScopeMembership {
   private readonly calls: Counter;
   private readonly errors: Counter;

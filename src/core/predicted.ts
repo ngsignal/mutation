@@ -206,11 +206,11 @@ function writeResponse({ source, key }: View, change: Change, { call, output }: 
   if ((snapshot.status !== 'resolved' && snapshot.status !== 'local') || snapshot.value === undefined || snapshot.value === null) {
     return false;
   }
-  const written = change.commit(snapshot.value, { input: call.input, output }, key);
+  const written = change.commit(rowsOf(snapshot.value), { input: call.input, output }, key);
   if (written === undefined) {
     return false;
   }
-  source.update(() => written);
+  source.update(() => fromRows(written, snapshot.value));
   return true;
 }
 
@@ -257,13 +257,21 @@ function forgetOnceReloaded(source: Source<unknown>, confirmed: WritableSignal<r
 
 /** Each change applies its calls in the order they started, successful and pending alike: a response can land before an older call's. */
 function applyChanges({ changes, key }: KeyedChanges, sourceValue: unknown, confirmed: readonly ConfirmedCall[], outdated: OutdatedCalls): unknown {
-  let value = sourceValue;
+  let rows = rowsOf(sourceValue);
   for (const change of changes) {
     const successes = confirmed.filter((success) => success.change === change).map((success) => success.call);
     const calls = [...pendingCallsOf(change.pendingInputs), ...successes].filter((call) => !outdated.has(call));
     for (const call of calls.sort((first, second) => first.order - second.order)) {
-      value = change.apply(value, call.input, key);
+      rows = change.apply(rows, call.input, key);
     }
   }
-  return value;
+  return fromRows(rows, sourceValue);
+}
+
+function rowsOf(value: unknown): readonly unknown[] {
+  return Array.isArray(value) ? value : [value];
+}
+
+function fromRows(rows: readonly unknown[], sourceValue: unknown): unknown {
+  return Array.isArray(sourceValue) ? rows : rows[0];
 }

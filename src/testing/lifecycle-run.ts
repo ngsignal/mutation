@@ -155,13 +155,6 @@ export function startLifecycleRun(scheduler: fc.Scheduler, concurrency: Concurre
   };
 }
 
-/** How a call settled: its value, or its error as `Name: message`. */
-export function describeOutcome(result: PromiseSettledResult<number>): number | string {
-  if (result.status === 'fulfilled') return result.value;
-  const error = result.reason as Error;
-  return `${error.name}: ${error.message}`;
-}
-
 const isCancelled = (outcome: number | string) => typeof outcome === 'string' && outcome.startsWith('AbortError: ');
 
 /** Ids of the calls whose callbacks ran although cancelled, didn't run, ran twice, or out of order. */

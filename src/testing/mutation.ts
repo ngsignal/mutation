@@ -76,3 +76,10 @@ export function outcomeAfterATask(promise: Promise<unknown>): Promise<{ resolved
     nextTask().then(() => 'pending' as const),
   ]);
 }
+
+/** How a call settled: its value, or its error as `Name: message`. */
+export function describeOutcome(result: PromiseSettledResult<number>): number | string {
+  if (result.status === 'fulfilled') return result.value;
+  const error = result.reason as Error;
+  return `${error.name}: ${error.message}`;
+}

@@ -71,7 +71,6 @@ export function controlledMutation<TInput, TOutput = TInput>(
       deferred.resolve(input as unknown as TOutput);
       return nextTask();
     },
-    /** Both: the latest call, with an answer given as is. */
     succeedLatestWith: (output: TOutput) => {
       pending.pop()!.deferred.resolve(output);
       return nextTask();
@@ -83,7 +82,6 @@ export function controlledMutation<TInput, TOutput = TInput>(
   };
 }
 
-/** Settles the calls, then lets the view's effect run. */
 export async function settled(step: Promise<void>): Promise<void> {
   await step;
   TestBed.tick();

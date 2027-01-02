@@ -12,9 +12,6 @@ import { TestBed } from '@angular/core/testing';
 import { startHttpTestServer, type HttpTestServer } from '../testing/http-test-server';
 import { httpMutation } from './http-mutation';
 
-// Integration tests: real requests to a local server, through Angular's actual FetchBackend /
-// HttpXhrBackend. Unit tests with HttpClientTestingBackend live in http-mutation.spec.ts.
-
 interface User {
   id: number;
   name: string;

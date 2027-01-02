@@ -82,6 +82,8 @@ examples/demo/        # Angular demo app (own package.json, own AGENTS.md), buil
 
 - `*.types.ts` files are public types, shipped as `.d.ts`: changing them is an API change.
 - One spec file per source file, next to it; `*.integration.spec.ts` sends real requests.
+- `*.types.spec.ts` checks the types of its `*.types.ts`. Coverage doesn't see types: break one, and
+  `npm run typecheck` must fail.
 
 `src/` is the source of truth; README and docs can drift during `0.x`. Flag mismatches
 instead of copying the README.

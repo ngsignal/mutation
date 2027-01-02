@@ -1,25 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.18.0
 
 - **Breaking:** a queue per key takes its mode: `{ mode: 'queue', queue, key }` instead of `{ queue, key }`.
   Every `concurrency` object now names its mode. `concurrency: queue` alone still works. The type
   `KeyedMutationQueue` becomes `QueueConcurrency`.
 - **Breaking (types only):** TypeScript refuses a `maxWait` without a `debounce`, which did nothing.
-- Feature: `concurrency: { mode: 'queue', key }` queues the calls of one mutation per key, without a
-  `mutationQueue()`.
-- Feature: the type `MutationConcurrency<TInput>`, for settings shared by several mutations.
 - **Breaking (types only):** with a key made of several fields, e.g. `key: ['row', 'seat']`, TypeScript
   refuses a `remove()` whose input has those fields in another order or lacks one. It compiled but
   matched no row: the entity stayed in the list after the server deleted it. Type the input as a tuple,
   `[string, number]`, rather than an array. The same goes for a key read by a function:
   `key: (seat) => [seat.row, seat.seat]`.
+- Feature: `concurrency: { mode: 'queue', key }` queues the calls of one mutation per key, without a
+  `mutationQueue()`.
+- Feature: the type `MutationConcurrency<TInput>`, for settings shared by several mutations.
 - Fix (types): `remove()` accepts a mutation whose input is a branded id, e.g. `string & { __brand: 'UserId' }`.
-- Internal: `mutation()`, `rxMutation()` and `httpMutation()` are about 0.3 kB smaller once gzipped (9% for
-  `mutation()`) in an app without `provideMutationScope()`.
 - Fix (types): a ref is no longer `never` when `hasValue()` is false, e.g. in the `@else` of a template,
   for an output typed `void`, `unknown`, `any` or including `undefined`.
 - Fix (types): `hasValue()` takes `undefined` out of `value()` for an output that includes it.
+- Internal: `mutation()`, `rxMutation()` and `httpMutation()` are about 0.3 kB smaller once gzipped (9% for
+  `mutation()`) in an app without `provideMutationScope()`.
 
 ## 0.17.0
 

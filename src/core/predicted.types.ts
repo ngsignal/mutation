@@ -28,7 +28,7 @@ export interface PredictedMutation<in TValue, out TKey = never, out TOutput = ne
  * The key of an entity: a string or a number, or a tuple of them for a composite key, e.g.
  * `[membership.userId, membership.teamId]`. Compared by value, never by identity.
  */
-export type PredictedKey = string | number | readonly (string | number)[];
+export type PredictedKey = string | number | readonly (string | number)[] | readonly [];
 
 /** What a response written by `update()` must fit: fields of the entity, more fields allowed. */
 export type PredictedOutput<TValue> = TValue extends readonly (infer TEntity)[] ? Partial<TEntity> : Partial<TValue>;

@@ -84,6 +84,8 @@ examples/demo/        # Angular demo app (own package.json, own AGENTS.md), buil
 - One spec file per source file, next to it; `*.integration.spec.ts` sends real requests.
 - `*.types.spec.ts` checks the types of its `*.types.ts`. Coverage doesn't see types: break one, and
   `npm run typecheck` must fail.
+- `editor.spec.ts` checks what an editor shows: every public member has a JSDoc (a description, `@example` or
+  `@returns`), and each `concurrency` mode only suggests its own settings.
 
 `src/` is the source of truth; README and docs can drift during `0.x`. Flag mismatches
 instead of copying the README.

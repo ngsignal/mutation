@@ -5,6 +5,7 @@ import type { MutationCallbackContext, MutationOptions, MutationRef } from '../c
 /** `httpResource()`'s request, except `method` is required and there is no `transferCache`, which only applies to reads. */
 // Derived from HttpResourceRequest so it can't drift from what Angular accepts.
 export type HttpMutationRequest = Omit<HttpResourceRequest, 'method' | 'transferCache'> & {
+  /** Required: a write has no default method. Any string is accepted, the common ones are suggested. */
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' | (string & {});
 };
 
@@ -72,6 +73,10 @@ export interface HttpMutationFn {
 }
 
 interface HttpMutationRawBodyFn<TRaw> {
+  /**
+   * Same as `httpMutation()`, without parsing the response body as JSON. `parse` is required when
+   * `TOutput` isn't the type of the body.
+   */
   <TInput = void, TOutput = TRaw, TError = unknown>(
     request: HttpMutationOptions<TInput, TOutput, TError, TRaw>['request'],
     ...options: [TRaw] extends [TOutput]

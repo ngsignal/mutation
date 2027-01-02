@@ -26,13 +26,13 @@ export interface Change {
   readonly reload: boolean;
   /** Whether a call adds an entity at the end of the list, where the server may order it otherwise. */
   readonly appends: boolean;
-  /** Shows a pending input over the value. */
-  readonly apply: (value: unknown, input: unknown, key: KeyOf) => unknown;
+  /** Shows a pending input over the rows. */
+  readonly apply: (rows: readonly unknown[], input: unknown, key: KeyOf) => readonly unknown[];
   /**
-   * Writes a successful call into the value, from its output, or its input for `remove()`. Returns
+   * Writes a successful call into the rows, from its output, or its input for `remove()`. Returns
    * `undefined` when the output reaches nothing there, e.g. a response without its key.
    */
-  readonly commit: (value: unknown, call: { readonly input: unknown; readonly output: unknown }, key: KeyOf) => unknown;
+  readonly commit: (rows: readonly unknown[], call: { readonly input: unknown; readonly output: unknown }, key: KeyOf) => readonly unknown[] | undefined;
 }
 
 /** Typed `unknown`: each overload of `insert()`, `update()` and `remove()` gives it its brand. */
@@ -122,17 +122,13 @@ export function insert<TEntity>(mutation: PendingInputsOf<NoInfer<TEntity>>, opt
 export function insert(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
   return defineChange(mutation, options, {
     appends: true,
-    apply: (value, entity, key) => {
-      const list = value as readonly unknown[];
-      return hasKey(list, key(entity), key) ? list : [...list, entity];
-    },
-    commit: (value, { output }, key) => {
+    apply: (rows, entity, key) => (hasKey(rows, key(entity), key) ? rows : [...rows, entity]),
+    commit: (rows, { output }, key) => {
       const outputKey = isEntity(output) ? key(output) : undefined;
       if (outputKey === undefined) {
         return undefined;
       }
-      const list = value as readonly unknown[];
-      return hasKey(list, outputKey, key) ? list.map((row) => (key(row) === outputKey ? output : row)) : [...list, output];
+      return hasKey(rows, outputKey, key) ? rows.map((row) => (key(row) === outputKey ? output : row)) : [...rows, output];
     },
   });
 }
@@ -148,13 +144,11 @@ export function update<TChanges, TOutput>(
 ): PredictedMutation<readonly TChanges[] | TChanges, never, TOutput>;
 export function update<TChanges>(mutation: PendingInputsOf<TChanges>, options: { reload: true }): PredictedMutation<readonly TChanges[] | TChanges>;
 export function update(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
-  const merge = (value: unknown, changes: unknown, key: KeyOf) =>
-    Array.isArray(value) ? mergeByKey(value, changes, key) : mergeByKey([value], changes, key)[0];
   return defineChange(mutation, options, {
-    apply: merge,
-    commit: (value, { output }, key) => {
-      const written = isEntity(output) ? merge(value, output, key) : value;
-      return written === value ? undefined : written;
+    apply: mergeByKey,
+    commit: (rows, { output }, key) => {
+      const written = isEntity(output) ? mergeByKey(rows, output, key) : rows;
+      return written === rows ? undefined : written;
     },
   });
 }
@@ -173,7 +167,7 @@ export function remove<TInput>(
 ): IsEntity<TInput> extends true ? PredictedMutation<readonly TInput[]> : PredictedMutation<readonly unknown[], TInput>;
 export function remove(mutation: PendingInputsOf<unknown>, options?: PredictedMutationOptions) {
   return defineChange(mutation, options, {
-    apply: (value, input, key) => removeByKey(value as readonly unknown[], input, key),
-    commit: (value, { input }, key) => removeByKey(value as readonly unknown[], input, key),
+    apply: removeByKey,
+    commit: (rows, { input }, key) => removeByKey(rows, input, key),
   });
 }

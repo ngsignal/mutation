@@ -651,7 +651,6 @@ describe('with real resources', () => {
     const byTeam: Record<string, User[]> = { red: [ada], blue: [bob] };
     const cleo: User = { id: 'c', name: 'Cleo' };
 
-    /** A view of the users of a team, its first load ended, and the loads it made. */
     async function teamView(options?: { reload: true }) {
       const team = signal('red');
       const create = controlledMutation<User>();
@@ -1144,10 +1143,8 @@ describe('types', () => {
       expectTypeOf(users).toEqualTypeOf<PredictedResource<User[]>>();
       expectTypeOf(predictedResource(profile, { key: 'id', mutations: [update(patch)] })).toEqualTypeOf<PredictedResource<User | undefined>>();
 
-      // A tuple key, and a remove by it.
       const leave = controlledMutation<readonly [string, string], void>().ref;
       predictedResource(source, { key: (user) => [user.id!, user.name!], mutations: [remove(leave)] });
-      // A field, or a tuple of fields, as the key.
       expectTypeOf(predictedResource(source, { key: 'id', mutations: [insert(create), update(patch), remove(byId)] })).toEqualTypeOf<
         PredictedResource<User[]>
       >();

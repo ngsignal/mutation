@@ -7,8 +7,8 @@ import { Subject } from 'rxjs';
 import { expectTypeOf } from 'vitest';
 import { httpMutation } from '../http/http-mutation';
 import { rxMutation } from '../rxjs-interop/rx-mutation';
-import { createDeferred, createMutation, nextTask } from '../testing/mutation';
-import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, stepsArb, wronglyStarted } from '../testing/queue-run';
+import { createDeferred, createMutation, describeOutcome, nextTask } from '../testing/mutation';
+import { expectedOutcome, overlappingConflicts, startQueueRun, stepsArb, wronglyStarted } from '../testing/queue-run';
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
@@ -66,7 +66,7 @@ describe('mutationQueue() shared by several mutations', () => {
     await expect(removeCall).resolves.toBe('remove-done');
   });
 
-  // The only spec that counts microtasks: the queue adds one and no more, see allSettled().
+  // The only spec that counts microtasks: the queue adds one and no more.
   it('starts a call with nothing ahead one microtask after mutate()', async () => {
     const writes = manualWrites();
     const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: mutationQueue() });

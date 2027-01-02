@@ -7,8 +7,7 @@ import {
 import { TestBed } from '@angular/core/testing';
 import * as fc from 'fast-check';
 import { expectTypeOf } from 'vitest';
-import { spyOnPendingTasks, createDeferred, createMutation, nextTask, sequencedMutationFn } from '../testing/mutation';
-import { describeOutcome } from '../testing/queue-run';
+import { spyOnPendingTasks, createDeferred, createMutation, describeOutcome, nextTask, sequencedMutationFn } from '../testing/mutation';
 import { wasNeverSent } from './abort-error';
 import { mutation } from './mutation';
 import type { MutationOptions, QueueLatestConcurrency } from './mutation.types';

@@ -10,7 +10,6 @@ import { expectTypeOf } from 'vitest';
 import {
   abortedAfterSettling,
   concurrencyArb,
-  describeOutcome,
   droppedUnlikeModel,
   expectedFinalState,
   expectedOutcome,
@@ -21,7 +20,7 @@ import {
   stepsArb,
   wrongCallbacks,
 } from '../testing/lifecycle-run';
-import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, spyOnPendingTasks } from '../testing/mutation';
+import { createDeferred, createMutation, describeOutcome, nextTask, outcomeAfterATask, sequencedMutationFn, spyOnPendingTasks } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import type { MutationRef, MutationStatus } from './mutation.types';
@@ -624,7 +623,6 @@ describe('snapshot()', () => {
 
 describe('injector option', () => {
   it('works end-to-end when created outside an injection context via the injector option', async () => {
-    // Simulates a factory function: no injection context / constructor call stack.
     function createMutationFromFactory() {
       const injector = TestBed.inject(EnvironmentInjector);
       return mutation<string, string>({

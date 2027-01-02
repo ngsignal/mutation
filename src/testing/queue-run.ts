@@ -126,13 +126,6 @@ export function wronglyStarted(calls: readonly Call[]): number[] {
   return calls.filter((call) => (call.startedAt === undefined) !== (call.abortedAs === 'NotStarted')).map((call) => call.id);
 }
 
-/** How a call settled: its value, or its error as `Name: message`. */
-export function describeOutcome(result: PromiseSettledResult<number>): number | string {
-  if (result.status === 'fulfilled') return result.value;
-  const error = result.reason as Error;
-  return `${error.name}: ${error.message}`;
-}
-
 /** How a call should settle, given whether and when it was reset. */
 export function expectedOutcome(call: Call): number | string {
   if (call.abortedAs) return `AbortError: ${call.abortedAs}`;

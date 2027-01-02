@@ -5,13 +5,13 @@ export { MutationScope, provideMutationScope, type MutationScopeOptions } from '
 export { predictedResource } from './core/predicted.js';
 export { insert, update, remove } from './core/predicted-changes.js';
 export type {
-  KeyedMutationQueue,
   MutationCallbackContext,
   MutationOptions,
   MutationQueue,
   MutationRef,
   MutationSnapshot,
   MutationStatus,
+  QueueConcurrency,
   QueueLatestConcurrency,
 } from './core/mutation.types.js';
 export type {

@@ -124,10 +124,12 @@ Then adjust it with an object:
 
 | Setting    | With                                    | What it adds                                                                         |
 | ---------- | --------------------------------------- | ------------------------------------------------------------------------------------ |
-| `key`      | `'queue-latest'`, `'drop'` or a `queue` | Each entity on its own: a call only waits for, replaces or is dropped by one of its key |
-| `queue`    | `'queue-latest'`, or no mode            | A `mutationQueue()` shared by several mutations, whose writes then stay in order     |
+| `key`      | every mode but `'parallel'`             | Each entity on its own: a call only waits for, replaces or is dropped by one of its key |
+| `queue`    | `'queue'` or `'queue-latest'`           | A `mutationQueue()` shared by several mutations, whose writes then stay in order     |
 | `debounce` | `'queue-latest'`                        | The autosave waits for a pause in typing                                             |
 | `maxWait`  | `'queue-latest'` and a `debounce`       | The most the `debounce` can hold it back                                             |
+
+A `mutationQueue()` alone, `concurrency: this.writes`, is short for `{ mode: 'queue', queue: this.writes }`.
 
 For example, an autosave per document, and a delete that never overtakes it:
 
@@ -138,7 +140,7 @@ readonly save = mutation((doc: Doc, abortSignal) => this.api.save(doc, abortSign
   concurrency: { mode: 'queue-latest', queue: this.writes, key: (doc) => doc.id, debounce: 500, maxWait: 5000 },
 });
 readonly remove = mutation((id: string, abortSignal) => this.api.remove(id, abortSignal), {
-  concurrency: { queue: this.writes, key: (id) => id },
+  concurrency: { mode: 'queue', queue: this.writes, key: (id) => id },
 });
 ```
 

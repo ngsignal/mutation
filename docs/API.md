@@ -165,7 +165,8 @@ The mode decides what happens to a second call while one is still in flight:
 
 | To                                              | Pass                                                         |
 | ----------------------------------------------- | ------------------------------------------------------------ |
-| Order the writes of several mutations           | the same `mutationQueue()` to each, or `{ queue, key }`      |
+| Order the writes of several mutations           | the same `mutationQueue()` to each, or `{ mode: 'queue', queue, key? }` |
+| Keep writes in order per row                    | `{ mode: 'queue', key }`                                     |
 | Tune an autosave                                | `{ mode: 'queue-latest', key?, queue?, debounce?, maxWait? }` |
 | Ignore a double submit per row                  | `{ mode: 'drop', key }`                                      |
 
@@ -178,7 +179,8 @@ The mode decides what happens to a second call while one is still in flight:
   in flight still goes first.
 
 `debounce` must be between 0 and 2³¹ - 1, and `maxWait` at least the `debounce`: otherwise, creating the
-mutation throws a `RangeError`. Both need `mode: 'queue-latest'`: TypeScript refuses them on `{ queue, key }`.
+mutation throws a `RangeError`. TypeScript refuses a setting the mode would ignore, and a
+`maxWait` without a `debounce`.
 
 Keys are compared like those of a JavaScript `Map`. Two `NaN` keys match, as do `0` and `-0`.
 The number `1` and the string `'1'` are different keys.

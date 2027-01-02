@@ -60,7 +60,7 @@ export function startQueueRun(scheduler: fc.Scheduler) {
     if (!call.succeeds) throw new Error(`failed ${call.id}`);
     return call.id;
   };
-  const perDocument = { queue, key: (call: Call) => call.docId };
+  const perDocument = { mode: 'queue', queue, key: (call: Call) => call.docId } as const;
   const mutations: Record<Writer, MutationRef<Call, number>> = {
     save: createMutation<Call, number>({ mutationFn, concurrency: perDocument }),
     archive: createMutation<Call, number>({ mutationFn, concurrency: perDocument }),

@@ -13,19 +13,16 @@ export interface MutationQueue {
   readonly [mutationQueueBrand]: true;
 }
 
-/** `concurrency` option that queues the calls per key: calls with different keys run at once. */
-export interface KeyedMutationQueue<TInput> {
-  readonly queue: MutationQueue;
-  /** The key of a call, e.g. the id of the entity it writes. */
-  readonly key: (input: TInput) => string | number;
-  // Settings of the other modes: a union would accept them here, where they do nothing.
-  readonly mode?: undefined;
-  readonly debounce?: undefined;
-  readonly maxWait?: undefined;
+/** `concurrency` option for `'queue'` with settings: `{ mode: 'queue' }` alone is `'queue'`. */
+export interface QueueConcurrency<TInput = unknown> {
+  readonly mode: 'queue';
+  /** A `mutationQueue()`, to order the calls with those of the other mutations given the same one. */
+  readonly queue?: MutationQueue;
+  /** The key of a call, e.g. the id of the entity it writes: calls with different keys run at once. */
+  readonly key?: (input: TInput) => string | number;
 }
 
-/** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
-export interface QueueLatestConcurrency<TInput = unknown> {
+interface QueueLatestSettings<TInput> {
   readonly mode: 'queue-latest';
   /**
    * A `mutationQueue()`, to order the saves with the other writes given the same one, e.g. a delete: it
@@ -41,17 +38,24 @@ export interface QueueLatestConcurrency<TInput = unknown> {
    */
   readonly debounce?: number;
   /**
-   * The most milliseconds the `debounce` can hold a save back, from the first edit not sent yet: without
-   * it, someone who never pauses never saves. The call in flight still goes first. Per `key`. Less
-   * than the `debounce` throws a `RangeError` when the mutation is created.
-   */
-  readonly maxWait?: number;
-  /**
    * The key of a call, e.g. the id of the document it saves: a call only replaces, and only waits
    * for, the calls of its own key. Without it, a call replaces the waiting one whatever it saves.
    */
   readonly key?: (input: TInput) => string | number;
 }
+
+interface BoundedDebounce {
+  readonly debounce: number;
+  /**
+   * The most milliseconds the `debounce` can hold a save back, from the first edit not sent yet: without
+   * it, someone who never pauses never saves. The call in flight still goes first. Per `key`. Less
+   * than the `debounce` throws a `RangeError` when the mutation is created.
+   */
+  readonly maxWait?: number;
+}
+
+/** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
+export type QueueLatestConcurrency<TInput = unknown> = QueueLatestSettings<TInput> & (BoundedDebounce | { readonly maxWait?: undefined });
 
 /** Last argument of `onSuccess`, `onError` and `onSettled`. */
 export interface MutationCallbackContext {
@@ -104,7 +108,7 @@ export interface MutationOptions<
    * has its own waiting call, and a `queue` to order the saves with other writes, e.g. a delete.
    *
    * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
-   * same queue. `{ queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
+   * same queue. `{ mode: 'queue', queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
    * queue without a key waits for every key, and the calls after it wait for it.
    */
   concurrency?:
@@ -113,9 +117,9 @@ export interface MutationOptions<
     | 'queue-latest'
     | 'drop'
     | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
+    | QueueConcurrency<TInput>
     | QueueLatestConcurrency<TInput>
-    | MutationQueue
-    | KeyedMutationQueue<TInput>;
+    | MutationQueue;
   /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */
   injector?: Injector;
   /** Names the state signals in Angular DevTools: `'save'` gives `save.status`, `save.value`, … */

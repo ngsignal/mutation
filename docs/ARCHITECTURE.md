@@ -96,9 +96,9 @@ the [API reference](./API.md#writing-or-reloading); here is why.
   `mutationFn` an `AbortSignal`, but only aborts it on explicit reset or destroy.
 - **Ordering across mutations**: TanStack's `scope.id` runs the mutations sharing an id one at a
   time, the id being read from the mutation's options, never from the variables of the call.
-  `mutationQueue()` does the same with an object rather than a string, and `{ queue, key }` takes
-  the key from each call's input, so one mutation can keep its writes in order per entity. A
-  mutation given the queue without a key waits for every key, where a TanStack mutation without
+  `mutationQueue()` does the same with an object rather than a string, and
+  `{ mode: 'queue', queue, key }` takes the key from each call's input, so one mutation can keep its
+  writes in order per entity. A mutation given the queue without a key waits for every key, where a TanStack mutation without
   a scope runs at once.
 - **Optimistic updates**: TanStack leaves them to each mutation: write the cache in `onMutate`
   and roll it back in `onError`, or render `variables` while pending, then invalidate in

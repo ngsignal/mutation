@@ -94,8 +94,8 @@ describe('calls in flight at the same time', () => {
   it('writes each response of mutations sharing a queue per entity, with no request', async () => {
     const { source, reload } = fakeSource(resolved([ada, bob]));
     const queue = mutationQueue();
-    const rename = controlledMutation<User>({ concurrency: { queue, key: (user) => user.id } });
-    const del = controlledMutation<string, void>({ concurrency: { queue, key: (id) => id } });
+    const rename = controlledMutation<User>({ concurrency: { mode: 'queue', queue, key: (user) => user.id } });
+    const del = controlledMutation<string, void>({ concurrency: { mode: 'queue', queue, key: (id) => id } });
     view(source, [update(rename.ref), remove(del.ref)]);
 
     void rename.ref.mutate({ id: 'a', name: 'Ada L.' });

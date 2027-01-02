@@ -36,9 +36,9 @@ const modes: Record<string, Mode> = {
   'queue-latest, key': { concurrency: () => ({ mode: 'queue-latest', key }), laneOf: perKey },
   'queue-latest, key, debounce': { concurrency: () => ({ mode: 'queue-latest', key, debounce: 300 }), laneOf: perKey },
   'shared queue': { concurrency: (queue) => queue, laneOf: () => 'shared' },
-  'shared queue, key': { concurrency: (queue) => ({ queue, key }), laneOf: (_, { doc }) => `key ${doc}` },
+  'shared queue, key': { concurrency: (queue) => ({ mode: 'queue', queue, key }), laneOf: (_, { doc }) => `key ${doc}` },
   'shared queue, key, one queue-latest': {
-    concurrency: (queue, mutation) => (mutation === 0 ? { mode: 'queue-latest', queue, key, debounce: 300 } : { queue, key }),
+    concurrency: (queue, mutation) => (mutation === 0 ? { mode: 'queue-latest', queue, key, debounce: 300 } : { mode: 'queue', queue, key }),
     laneOf: (_, { doc }) => `key ${doc}`,
   },
 };

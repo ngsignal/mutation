@@ -842,7 +842,7 @@ describe('mutation(fn, options?)', () => {
       expectTypeOf(rename).toEqualTypeOf<MutationRef<User, User>>();
 
       const save = mutation((user: User) => Promise.resolve(user.id), {
-        concurrency: { queue: mutationQueue(), key: (user) => user.id },
+        concurrency: { mode: 'queue', queue: mutationQueue(), key: (user) => user.id },
         onSuccess: (id, user) => {
           expectTypeOf(id).toEqualTypeOf<string>();
           expectTypeOf(user).toEqualTypeOf<User>();

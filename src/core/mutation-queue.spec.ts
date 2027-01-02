@@ -12,7 +12,7 @@ import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, 
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
-import type { MutationOptions, QueueLatestConcurrency } from './mutation.types';
+import type { MutationOptions } from './mutation.types';
 
 let httpTesting: HttpTestingController;
 
@@ -158,7 +158,7 @@ describe('mutationQueue() shared by several mutations', () => {
     });
     const update = createMutation<void, void>({
       mutationFn: async () => void log.push('update starts'),
-      concurrency: { queue, key: () => 'todo' },
+      concurrency: { mode: 'queue', queue, key: () => 'todo' },
     });
 
     const createCall = create.mutate('create').catch(() => undefined);
@@ -278,7 +278,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
 
     void save.mutate({ docId: 'A', content: '1' });
@@ -293,11 +293,11 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
     const archive = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(`archive ${label(draft)}`),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
 
     const firstSave = save.mutate({ docId: 'A', content: '1' });
@@ -316,7 +316,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<string, string>({
       mutationFn: writes.mutationFn,
-      concurrency: { queue: mutationQueue(), key: (input) => input[0] },
+      concurrency: { mode: 'queue', queue: mutationQueue(), key: (input) => input[0] },
     });
 
     const calls = ['A1', 'B1', 'A2', 'B2'].map((input) => save.mutate(input));
@@ -334,7 +334,7 @@ describe('mutationQueue() with a key', () => {
   it('skips a reset in the middle of one key and stops at the next barrier when the first is cancelled', async () => {
     const queue = mutationQueue();
     const writes = manualWrites();
-    const concurrency = { queue, key: (input: string) => input[0] };
+    const concurrency = { mode: 'queue', queue, key: (input: string) => input[0] } as const;
     const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
     const archive = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
     const clear = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
@@ -372,7 +372,7 @@ describe('mutationQueue() with a key', () => {
   });
 
   it('never sends a call that the one leaving with it resets', async () => {
-    const concurrency = { queue: mutationQueue(), key: (id: string) => id };
+    const concurrency = { mode: 'queue', queue: mutationQueue(), key: (id: string) => id } as const;
     const writes = manualWrites();
     const save = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency });
     const remove = createMutation<string, string>({
@@ -396,7 +396,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
     const clear = createMutation<string, string>({ mutationFn: writes.mutationFn, concurrency: queue });
 
@@ -415,7 +415,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
 
     const firstSave = save.mutate({ docId: 'A', content: '1' });
@@ -438,7 +438,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
     const removeAll = createMutation<void, string>({ mutationFn: () => writes.mutationFn('remove all'), concurrency: queue });
 
@@ -466,7 +466,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
     const removeAll = createMutation<void, string>({ mutationFn: () => writes.mutationFn('remove all'), concurrency: queue });
 
@@ -487,7 +487,7 @@ describe('mutationQueue() with a key', () => {
     const writes = manualWrites();
     const save = createMutation<Draft, string>({
       mutationFn: (draft) => writes.mutationFn(label(draft)),
-      concurrency: { queue, key: byDoc },
+      concurrency: { mode: 'queue', queue, key: byDoc },
     });
     const removeAll = createMutation<void, string>({ mutationFn: () => writes.mutationFn('remove all'), concurrency: queue });
 
@@ -510,6 +510,7 @@ describe('mutationQueue() with a key', () => {
     createMutation<Draft, string>({
       mutationFn: () => Promise.resolve('ok'),
       concurrency: {
+        mode: 'queue',
         queue,
         key: (draft) => {
           expectTypeOf(draft).toEqualTypeOf<Draft>();
@@ -520,7 +521,7 @@ describe('mutationQueue() with a key', () => {
     createMutation<Draft, string>({
       mutationFn: () => Promise.resolve('ok'),
       // @ts-expect-error a key is a string or a number
-      concurrency: { queue, key: (draft) => draft },
+      concurrency: { mode: 'queue', queue, key: (draft) => draft },
     });
   });
 
@@ -529,29 +530,34 @@ describe('mutationQueue() with a key', () => {
     const key = (draft: Draft) => draft.docId;
     const mutationFn = () => Promise.resolve('ok');
 
-    // @ts-expect-error a debounce needs `mode: 'queue-latest'`: every keystroke would be sent
-    createMutation<Draft, string>({ mutationFn, concurrency: { queue, key, debounce: 500 } });
+    // @ts-expect-error a debounce needs `mode: 'queue-latest'`
+    createMutation<Draft, string>({ mutationFn, concurrency: { mode: 'queue', queue, key, debounce: 500 } });
     // @ts-expect-error so does a maxWait
-    createMutation<Draft, string>({ mutationFn, concurrency: { queue, key, maxWait: 5000 } });
+    createMutation<Draft, string>({ mutationFn, concurrency: { mode: 'queue', queue, key, maxWait: 5000 } });
     // @ts-expect-error 'drop' has no queue
     createMutation<Draft, string>({ mutationFn, concurrency: { mode: 'drop', queue, key } });
-    expectTypeOf({ queue, key }).toExtend<MutationOptions<Draft, string>['concurrency']>();
+    // @ts-expect-error the mode is missing
+    createMutation<Draft, string>({ mutationFn, concurrency: { queue, key } });
+    expectTypeOf({ mode: 'queue', queue, key } as const).toExtend<MutationOptions<Draft, string>['concurrency']>();
   });
 
-  it('keeps every call when its mode is undefined, e.g. from a condition', async () => {
+  it('queues per key without a mutationQueue()', async () => {
     const writes = manualWrites();
     const save = createMutation<string, string>({
       mutationFn: writes.mutationFn,
-      concurrency: { mode: undefined, queue: mutationQueue(), key: () => 'A' },
+      concurrency: { mode: 'queue', key: (input) => input[0] },
     });
 
-    const calls = ['first', 'second', 'third'].map((input) => save.mutate(input));
-    for (const input of ['first', 'second', 'third']) {
-      await nextTask();
-      writes.resolve(input);
-    }
+    const calls = ['A1', 'A2', 'B1'].map((input) => save.mutate(input));
+    await nextTask();
+    expect(writes.started).toEqual(['A1', 'B1']);
 
-    expect(await Promise.all(calls)).toEqual(['first-done', 'second-done', 'third-done']);
+    writes.resolve('A1');
+    await nextTask();
+    writes.resolve('A2');
+    writes.resolve('B1');
+    expect(await Promise.all(calls)).toEqual(['A1-done', 'A2-done', 'B1-done']);
+    expect(writes.started).toEqual(['A1', 'B1', 'A2']);
   });
 });
 
@@ -602,7 +608,7 @@ describe("concurrency: { mode: 'queue-latest', queue }", () => {
 
   const key = (input: string) => input[0];
 
-  function createWrites(save: Partial<QueueLatestConcurrency<string>>, remove: 'keyed' | 'unkeyed' | 'another autosave' = 'keyed') {
+  function createWrites(save: { debounce: number }, remove: 'keyed' | 'unkeyed' | 'another autosave' = 'keyed') {
     const queue = mutationQueue();
     const sent: string[] = [];
     const mutationFn = async (input: string) => {
@@ -611,7 +617,7 @@ describe("concurrency: { mode: 'queue-latest', queue }", () => {
       return input;
     };
     const removeConcurrency = {
-      keyed: { queue, key },
+      keyed: { mode: 'queue', queue, key } as const,
       unkeyed: queue,
       'another autosave': { mode: 'queue-latest', queue, key } as const,
     }[remove];

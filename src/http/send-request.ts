@@ -1,7 +1,12 @@
 import type { HttpClient, HttpHeaders } from '@angular/common/http';
 import type { HttpMutationRequest } from './http-mutation.types.js';
 
-export type ResponseType = 'json' | 'text' | 'blob' | 'arraybuffer';
+export interface BodyOf {
+  json: unknown;
+  text: string;
+  blob: Blob;
+  arraybuffer: ArrayBuffer;
+}
 
 /**
  * The only `HttpResourceRequest` fields whose typings are looser than `HttpClient`'s: readonly
@@ -21,7 +26,7 @@ interface HttpClientLooselyTypedFields {
 export function sendRequest(
   http: HttpClient,
   { method, url, ...requestOptions }: HttpMutationRequest,
-  responseType: ResponseType,
+  responseType: keyof BodyOf,
 ) {
   const options = requestOptions as Omit<typeof requestOptions, keyof HttpClientLooselyTypedFields> & HttpClientLooselyTypedFields;
   return http.request<unknown>(method, url, {

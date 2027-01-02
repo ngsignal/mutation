@@ -295,7 +295,8 @@ filtered, paginated): a written response stays where the view put it until the n
 
 ### Keys
 
-- **Several fields**: `key: ['userId', 'teamId']`, and `remove()` accepts `['a', 'red']`.
+- **Several fields**: `key: ['userId', 'teamId']`, and `remove()` accepts `['a', 'red']`, in
+  that order.
 - **Anything else**: a function, e.g. `key: (row) => row.slug ?? row.id`, which may return
   `undefined` for no key. An object key doesn't compile: a new one each call would never be found.
 - **An object** takes a key too, so a call on user 1 is neither shown nor written once the resource

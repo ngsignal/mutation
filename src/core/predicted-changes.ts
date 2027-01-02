@@ -159,8 +159,8 @@ export function update(mutation: PendingInputsOf<unknown>, options?: PredictedMu
   });
 }
 
-/** Whether a `remove()` input is the entity rather than its key: an object, a tuple key excepted. */
-type IsEntity<TInput> = [TInput] extends [readonly unknown[]] ? false : [TInput] extends [object] ? true : false;
+/** Whether a `remove()` input is the entity rather than its key. */
+type IsEntity<TInput> = [TInput] extends [string | number | readonly unknown[]] ? false : [TInput] extends [object] ? true : false;
 
 /**
  * Hides the entity of each pending input, given as itself or its key. Once a call succeeds, it is

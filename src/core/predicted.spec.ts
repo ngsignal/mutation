@@ -1098,6 +1098,11 @@ describe('properties', () => {
 });
 
 describe('types', () => {
+  type TeamId = string & { readonly __brand: 'TeamId' };
+  interface Team {
+    readonly id: TeamId;
+  }
+
   it('accepts mutations that fit the resource, and rejects the others', () => {
     const { source } = fakeSource(resolved([ada]));
     const { source: profile } = fakeSource(resolved<User | undefined>(ada));
@@ -1112,6 +1117,14 @@ describe('types', () => {
     const idOnly = controlledMutation<{ id: string }, User>().ref;
     const wrongField = controlledMutation<{ id: string; nmae: string }, User>().ref;
     const wrongKey = controlledMutation<number, void>().ref;
+    const { source: teams } = fakeSource(resolved<Team[]>([]));
+    const team = controlledMutation<Team, void>().ref;
+    const byTeamId = controlledMutation<TeamId, void>().ref;
+    const { source: seats } = fakeSource(resolved<{ row: string; seat: number }[]>([]));
+    const bySeat = controlledMutation<[string, number], void>().ref;
+    const byReadonlySeat = controlledMutation<readonly [string, number], void>().ref;
+    const bySwappedSeat = controlledMutation<[number, string], void>().ref;
+    const byRow = controlledMutation<[string], void>().ref;
     const { source: nested } = fakeSource(resolved<{ id: string; address: { city: string } }[]>([]));
 
     TestBed.runInInjectionContext(() => {
@@ -1139,6 +1152,12 @@ describe('types', () => {
         PredictedResource<User[]>
       >();
       predictedResource(source, { key: ['id', 'name'], mutations: [remove(leave)] });
+      predictedResource(teams, { key: 'id', mutations: [remove(byTeamId), remove(team)] });
+      predictedResource(seats, { key: ['row', 'seat'], mutations: [remove(bySeat), remove(byReadonlySeat)] });
+      // @ts-expect-error the fields of the key in another order
+      predictedResource(seats, { key: ['row', 'seat'], mutations: [remove(bySwappedSeat)] });
+      // @ts-expect-error a field of the key missing
+      predictedResource(seats, { key: ['row', 'seat'], mutations: [remove(byRow)] });
       // @ts-expect-error not a field of the entity
       predictedResource(source, { key: 'nmae', mutations: [] });
       // @ts-expect-error a field that isn't a string or a number

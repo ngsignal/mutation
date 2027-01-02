@@ -331,7 +331,7 @@ describe('composite keys', () => {
   const adaBlue: Membership = { userId: 'a', teamId: 'blue', role: 'member' };
   const bobRed: Membership = { userId: 'b', teamId: 'red', role: 'member' };
 
-  function memberships(source: FakeSource<Membership[]>, mutations: readonly PredictedMutation<readonly Membership[], readonly string[], Partial<Membership>>[]) {
+  function memberships(source: FakeSource<Membership[]>, mutations: readonly PredictedMutation<readonly Membership[], readonly [string, string], Partial<Membership>>[]) {
     return TestBed.runInInjectionContext(() => predictedResource(source, { key: ['userId', 'teamId'], mutations }));
   }
 

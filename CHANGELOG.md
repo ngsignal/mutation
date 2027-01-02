@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking (types only):** with a key made of several fields, e.g. `key: ['row', 'seat']`, TypeScript
+  refuses a `remove()` whose input has those fields in another order or lacks one. It compiled but
+  matched no row: the entity stayed in the list after the server deleted it. Type the input as a tuple,
+  `[string, number]`, rather than an array.
+- Fix (types): `remove()` accepts a mutation whose input is a branded id, e.g. `string & { __brand: 'UserId' }`.
 - Internal: `mutation()`, `rxMutation()` and `httpMutation()` are about 0.3 kB smaller once gzipped (9% for
   `mutation()`) in an app without `provideMutationScope()`.
 - Fix (types): a ref is no longer `never` when `hasValue()` is false, e.g. in the `@else` of a template,

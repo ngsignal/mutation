@@ -34,7 +34,7 @@ export type PredictedKey = string | number | readonly (string | number)[];
 export type PredictedOutput<TValue> = TValue extends readonly (infer TEntity)[] ? Partial<TEntity> : Partial<TValue>;
 
 /** The keys a `remove()` may take for a view keyed by `TKey`: a tuple key readonly or not, e.g. `as const`. */
-type RemovableKey<TKey> = TKey extends readonly (infer TElement)[] ? readonly TElement[] : TKey;
+type RemovableKey<TKey> = TKey extends readonly unknown[] ? Readonly<TKey> : TKey;
 
 interface PredictedOptionsBase<TValue, TKey> {
   /** Applied in this order: list the inserts first, so an update or a remove reaches an entity still being created. */

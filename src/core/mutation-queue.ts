@@ -39,8 +39,8 @@ export interface WriteQueue {
 /**
  * Creates a write queue to share between mutations: pass it as their `concurrency`, and their calls
  * run one at a time, in call order, whichever mutation makes them. Each mutation keeps its own
- * signals. Use `{ queue, key }` to queue per key instead, e.g. per entity id: a call made without a
- * key then waits for every key, and the calls made after it wait for it.
+ * signals. Use `{ mode: 'queue', queue, key }` to queue per key instead, e.g. per entity id: a call
+ * made without a key then waits for every key, and the calls made after it wait for it.
  *
  * Create it in a service: a queue at module level would be shared by every SSR request. A
  * `mutationFn` must not wait for a call on its own queue: that call would wait for it, forever.

@@ -975,7 +975,7 @@ describe('properties', () => {
    */
   async function startUsersRun(scheduler: fc.Scheduler, mode: 'parallel' | 'queue' | 'per entity', initialUsers: User[]) {
     const server = { users: initialUsers, loads: 0 };
-    const concurrency = mode === 'per entity' ? { queue: mutationQueue(), key: (user: User) => user.id } : mode;
+    const concurrency = mode === 'per entity' ? { mode: 'queue', queue: mutationQueue(), key: (user: User) => user.id } as const : mode;
     // Each write's outcome, by the name it carries: the input stays the entity, as the view needs.
     const outcomes = new Map<string, Outcome>();
     const send = <T>(user: User, abortSignal: AbortSignal, apply: () => T) =>

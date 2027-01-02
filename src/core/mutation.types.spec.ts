@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { MutationCallbackContext, MutationOptions, MutationRef } from './mutation.types';
+import type { MutationCallbackContext, MutationOptions, MutationRef, QueueLatestConcurrency } from './mutation.types';
 
 describe('MutationOptions', () => {
   type Options = Required<MutationOptions<string, number, Error>>;
@@ -16,6 +16,13 @@ describe('MutationOptions', () => {
 
   it('types isLatest as a boolean', () => {
     expectTypeOf<MutationCallbackContext['isLatest']>().toEqualTypeOf<boolean>();
+  });
+});
+
+describe('QueueLatestConcurrency', () => {
+  it('refuses a maxWait without the debounce it bounds', () => {
+    expectTypeOf<{ mode: 'queue-latest'; debounce: number; maxWait: number }>().toExtend<QueueLatestConcurrency>();
+    expectTypeOf<{ mode: 'queue-latest'; maxWait: number }>().not.toExtend<QueueLatestConcurrency>();
   });
 });
 

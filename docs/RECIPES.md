@@ -79,8 +79,8 @@ of order. To write every response, queue the mutations per user:
 
 ```ts
 readonly writes = mutationQueue();
-readonly renameUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
-readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: { queue: this.writes, key: (user) => user.id } });
+readonly renameUser = mutation((user: User, abortSignal) => …, { concurrency: { mode: 'queue', queue: this.writes, key: (user) => user.id } });
+readonly deleteUser = mutation((user: User, abortSignal) => …, { concurrency: { mode: 'queue', queue: this.writes, key: (user) => user.id } });
 ```
 
 A write that should wait for the server, e.g. a creation that needs the id the server gives, stays
@@ -165,7 +165,7 @@ private readonly docWrites = mutationQueue();
 
 readonly save = httpMutation<{ docId: string; content: string }, Doc>(
   ({ docId, content }) => ({ method: 'PUT', url: `/api/docs/${docId}`, body: { content } }),
-  { concurrency: { queue: this.docWrites, key: (draft) => draft.docId } },
+  { concurrency: { mode: 'queue', queue: this.docWrites, key: (draft) => draft.docId } },
 );
 
 readonly removeAll = httpMutation<void, void>(
@@ -341,7 +341,7 @@ readonly save = httpMutation<Doc, Doc>(
 
 readonly remove = httpMutation<string, void>(
   (id) => ({ method: 'DELETE', url: `/api/docs/${id}` }),
-  { concurrency: { queue: this.docWrites, key: (id) => id } },
+  { concurrency: { mode: 'queue', queue: this.docWrites, key: (id) => id } },
 );
 ```
 

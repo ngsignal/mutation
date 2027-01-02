@@ -1,5 +1,5 @@
-import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall, type WriteQueue } from './mutation-queue.js';
-import type { MutationOptions, QueueLatestConcurrency } from './mutation.types.js';
+import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall } from './mutation-queue.js';
+import type { MutationOptions, QueueConcurrency, QueueLatestConcurrency } from './mutation.types.js';
 
 /** What a gate knows of a call: the queue key comes from its input. */
 interface GateCall<TInput> extends QueuedCall {
@@ -17,32 +17,33 @@ export function createConcurrencyGate<TInput>(
 ): ConcurrencyGate<TInput> {
   switch (concurrency) {
     case 'queue':
-      return createQueueGate(createWriteQueue(), noKey);
+      return createQueueGate({ mode: 'queue' });
     case 'queue-latest':
-      return createQueueLatestGate({});
+      return createQueueLatestGate({ mode: 'queue-latest' });
     case 'drop':
-      return createDropGate(noKey);
+      return createDropGate();
     case 'parallel':
     case undefined:
       return { admit: () => true, run: (task) => task() };
-    default:
-      if ('mode' in concurrency && concurrency.mode) {
-        return concurrency.mode === 'drop' ? createDropGate(concurrency.key) : createQueueLatestGate(concurrency);
-      }
-      return 'key' in concurrency
-        ? createQueueGate(writeQueueOf(concurrency.queue), concurrency.key)
-        : createQueueGate(writeQueueOf(concurrency), noKey);
+  }
+  if (!('mode' in concurrency)) {
+    return createQueueGate({ mode: 'queue', queue: concurrency });
+  }
+  switch (concurrency.mode) {
+    case 'queue':
+      return createQueueGate(concurrency);
+    case 'queue-latest':
+      return createQueueLatestGate(concurrency);
+    case 'drop':
+      return createDropGate(concurrency.key);
   }
 }
 
-function noKey(): undefined {
-  return undefined;
-}
-
-function createQueueGate<TInput>(queue: WriteQueue, key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
+function createQueueGate<TInput>({ queue: shared, key }: QueueConcurrency<TInput>): ConcurrencyGate<TInput> {
+  const queue = shared ? writeQueueOf(shared) : createWriteQueue();
   return {
     admit: () => true,
-    run: (task, call) => queue.run(key(call.input), task, call),
+    run: (task, call) => queue.run(key?.(call.input), task, call),
   };
 }
 
@@ -53,9 +54,9 @@ const MAX_TIMER_DELAY = 2 ** 31 - 1;
 function createQueueLatestGate<TInput>({
   debounce = 0,
   maxWait = Infinity,
-  key = noKey,
+  key,
   queue: shared,
-}: Pick<QueueLatestConcurrency, 'debounce' | 'maxWait' | 'queue'> & { readonly key?: (input: TInput) => unknown }): ConcurrencyGate<TInput> {
+}: QueueLatestConcurrency<TInput>): ConcurrencyGate<TInput> {
   // A NaN, negative or too long delay would silently mean no debounce: fail where the mutation is created.
   if (!(debounce >= 0 && debounce <= MAX_TIMER_DELAY)) {
     throw new RangeError(`debounce must be between 0 and ${MAX_TIMER_DELAY} milliseconds, got ${debounce}`);
@@ -67,24 +68,24 @@ function createQueueLatestGate<TInput>({
   const queue = shared ? writeQueueOf(shared) : createWriteQueue();
   const gate: ConcurrencyGate<TInput> = {
     admit: () => true,
-    run: (task, call) => queue.run(key(call.input), task, call, { debounce, maxWait, latestOnly: gate }),
+    run: (task, call) => queue.run(key?.(call.input), task, call, { debounce, maxWait, latestOnly: gate }),
   };
   return gate;
 }
 
-function createDropGate<TInput>(key: (input: TInput) => unknown): ConcurrencyGate<TInput> {
+function createDropGate<TInput>(key?: (input: TInput) => unknown): ConcurrencyGate<TInput> {
   const holders = new Map<unknown, AbortSignal>();
   return {
     admit(input) {
       try {
-        return !holders.has(key(input));
+        return !holders.has(key?.(input));
       } catch {
         // `run()` calls it again, where a failure reaches `error()` and `onError`.
         return true;
       }
     },
     run(task, { input, abortSignal }) {
-      const callKey = key(input);
+      const callKey = key?.(input);
       holders.set(callKey, abortSignal);
       // An aborted call that settles later must not unlock a newer call: only the holder can.
       const unlock = () => {

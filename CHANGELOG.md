@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Breaking:** a queue per key takes its mode: `{ mode: 'queue', queue, key }` instead of `{ queue, key }`.
+  Every `concurrency` object now names its mode. `concurrency: queue` alone still works. The type
+  `KeyedMutationQueue` becomes `QueueConcurrency`.
+- **Breaking (types only):** TypeScript refuses a `maxWait` without a `debounce`, which did nothing.
+- Feature: `concurrency: { mode: 'queue', key }` queues the calls of one mutation per key, without a
+  `mutationQueue()`.
 - **Breaking (types only):** with a key made of several fields, e.g. `key: ['row', 'seat']`, TypeScript
   refuses a `remove()` whose input has those fields in another order or lacks one. It compiled but
   matched no row: the entity stayed in the list after the server deleted it. Type the input as a tuple,

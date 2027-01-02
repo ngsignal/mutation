@@ -47,7 +47,7 @@ export interface HttpMutationRef<TInput, TOutput, TError = unknown, TValue = TOu
   /** Headers of the `HttpResponse`, or of the `HttpErrorResponse` when the request fails. */
   readonly headers: Signal<HttpHeaders | undefined>;
   /** Checks `value() !== undefined`, so a body-less response (`204`) counts: it resolves to `null`. */
-  hasValue(): this is HttpMutationRef<TInput, TOutput, TError, TOutput>;
+  hasValue(): this is HttpMutationRef<TInput, TOutput, TError, Exclude<TOutput, undefined>> & { hasValue(): true };
 }
 
 /** Type of `httpMutation`: its JSON call signature, plus `.text()`, `.blob()` and `.arrayBuffer()` for other response bodies. */

@@ -63,7 +63,7 @@ function makeHttpMutationFn(responseType: ResponseType) {
     return {
       ...mutationRef,
       ...responseState.signals,
-      hasValue(): this is HttpMutationRef<TInput, TOutput, TError, TOutput> {
+      hasValue(): this is HttpMutationRef<TInput, TOutput, TError, Exclude<TOutput, undefined>> & { hasValue(): true } {
         return mutationRef.hasValue();
       },
     };

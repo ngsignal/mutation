@@ -24,7 +24,7 @@ import {
 import { createDeferred, createMutation, nextTask, outcomeAfterATask, sequencedMutationFn, spyOnPendingTasks } from '../testing/mutation';
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
-import type { MutationRef } from './mutation.types';
+import type { MutationRef, MutationStatus } from './mutation.types';
 
 describe('lifecycle', () => {
   it('rejects when mutationFn resets its own mutation before returning', async () => {
@@ -500,6 +500,27 @@ describe('hasValue()', () => {
 
     if (m.hasValue()) {
       expectTypeOf(m.value()).toEqualTypeOf<string>();
+    }
+  });
+
+  it('keeps the ref usable when hasValue() is false, whatever the output', () => {
+    const save = createMutation<string, void>({ mutationFn: () => Promise.resolve() });
+    const send = createMutation<string, unknown>({ mutationFn: () => Promise.resolve() });
+    const find = createMutation<string, string | undefined>({ mutationFn: (id) => Promise.resolve(id) });
+    const count = createMutation<string, number>({ mutationFn: (text) => Promise.resolve(text.length) });
+    const either = [count, save][0];
+
+    expectTypeOf(save.hasValue() ? 'success' : save.status()).toEqualTypeOf<MutationStatus>();
+    expectTypeOf(send.hasValue() ? 'success' : send.status()).toEqualTypeOf<MutationStatus>();
+    expectTypeOf(find.hasValue() ? 'success' : find.status()).toEqualTypeOf<MutationStatus>();
+    expectTypeOf(either.hasValue() ? 'success' : either.status()).toEqualTypeOf<MutationStatus>();
+  });
+
+  it('takes undefined out of an output that includes it, once hasValue() narrows it', () => {
+    const find = createMutation<string, string | undefined>({ mutationFn: (id) => Promise.resolve(id) });
+
+    if (find.hasValue()) {
+      expectTypeOf(find.value()).toEqualTypeOf<string>();
     }
   });
 

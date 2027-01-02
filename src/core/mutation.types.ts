@@ -148,7 +148,7 @@ export interface MutationRef<TInput, TOutput, TError = unknown, TValue = TOutput
   readonly pendingInputs: Signal<readonly TInput[]>;
   readonly snapshot: Signal<MutationSnapshot<TOutput, TError>>;
   /** Checks `value() !== undefined`. Always false for a `void` mutation: check `isSuccess()` instead. */
-  hasValue(): this is MutationRef<TInput, TOutput, TError, TOutput>;
+  hasValue(): this is MutationRef<TInput, TOutput, TError, Exclude<TOutput, undefined>> & { hasValue(): true };
   /**
    * Starts a call, settled with its own outcome even once superseded. Cancellations reject with an
    * `AbortError`, `reset()` and destroy at once, even if `mutationFn` ignores its signal. Safe to

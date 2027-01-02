@@ -4,6 +4,9 @@
 
 - Internal: `mutation()`, `rxMutation()` and `httpMutation()` are about 0.3 kB smaller once gzipped (9% for
   `mutation()`) in an app without `provideMutationScope()`.
+- Fix (types): a ref is no longer `never` when `hasValue()` is false, e.g. in the `@else` of a template,
+  for an output typed `void`, `unknown`, `any` or including `undefined`.
+- Fix (types): `hasValue()` takes `undefined` out of `value()` for an output that includes it.
 
 ## 0.17.0
 

@@ -706,6 +706,13 @@ describe('progress', () => {
       expectTypeOf(m.downloadProgress).toEqualTypeOf<Signal<HttpProgressEvent | undefined>>();
     }
   });
+
+  it('keeps the HTTP signals when hasValue() is false on a void output', () => {
+    const m = TestBed.runInInjectionContext(() => httpMutation<string, void>((id) => ({ method: 'DELETE', url: `/api/users/${id}` })));
+
+    expect(m.hasValue()).toBe(false);
+    expectTypeOf(m.hasValue() ? undefined : m.statusCode()).toEqualTypeOf<number | undefined>();
+  });
 });
 
 describe('concurrency: "queue"', () => {

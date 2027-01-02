@@ -218,7 +218,7 @@ export function createMutation<TInput, TOutput, TError, TExtra extends object>(
     isError,
     pendingInputs: calls.pendingInputs,
     snapshot,
-    hasValue(): this is MutationRef<TInput, TOutput, TError, TOutput> {
+    hasValue(): this is MutationRef<TInput, TOutput, TError, Exclude<TOutput, undefined>> & { hasValue(): true } {
       return value() !== undefined;
     },
     mutate,

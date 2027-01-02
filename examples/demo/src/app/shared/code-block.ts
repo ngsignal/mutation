@@ -78,7 +78,6 @@ function extractRegions(source: string, name: string): { code: string; isTemplat
     // Fails the pre-rendering, so a renamed region can't ship an empty code block.
     throw new Error(`Code region "${name}" not found`);
   }
-  // A template keeps the nesting between its fragments; each TypeScript region stands alone.
   const dedent = (block: string[]) => {
     const indent = Math.min(
       ...block.filter((l) => l.trim()).map((l) => l.length - l.trimStart().length),

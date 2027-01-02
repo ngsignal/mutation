@@ -15,6 +15,7 @@ export interface MutationQueue {
 
 /** `concurrency` option for `'queue'` with settings: `{ mode: 'queue' }` alone is `'queue'`. */
 export interface QueueConcurrency<TInput = unknown> {
+  /** One call at a time, in call order. */
   readonly mode: 'queue';
   /** A `mutationQueue()`, to order the calls with those of the other mutations given the same one. */
   readonly queue?: MutationQueue;
@@ -26,12 +27,14 @@ export interface QueueConcurrency<TInput = unknown> {
 }
 
 interface DropConcurrency<TInput> {
+  /** A call made while one is in flight rejects at once. */
   readonly mode: 'drop';
   /** The key of a call, e.g. the id of the row it deletes: only a call with the same key drops it. */
   readonly key: (input: TInput) => string | number;
 }
 
 interface QueueLatestSettings<TInput> {
+  /** One waiting call at most: a newer call replaces it. */
   readonly mode: 'queue-latest';
   /**
    * A `mutationQueue()`, to order the saves with the other writes given the same one, e.g. a delete: it
@@ -63,8 +66,13 @@ interface BoundedDebounce {
   readonly maxWait?: number;
 }
 
+interface UnboundedDebounce {
+  /** Needs a `debounce`, which it bounds. */
+  readonly maxWait?: undefined;
+}
+
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
-export type QueueLatestConcurrency<TInput = unknown> = QueueLatestSettings<TInput> & (BoundedDebounce | { readonly maxWait?: undefined });
+export type QueueLatestConcurrency<TInput = unknown> = QueueLatestSettings<TInput> & (BoundedDebounce | UnboundedDebounce);
 
 /** The `concurrency` option of a mutation, e.g. to type settings shared by several mutations. */
 export type MutationConcurrency<TInput = unknown> =
@@ -157,11 +165,15 @@ export interface MutationRef<TInput, TOutput, TError = unknown, TValue = TOutput
   readonly input: Signal<TInput | undefined>;
   /** True while any call is in flight, superseded and queued ones included, unlike `status()`, which follows the latest call. */
   readonly isPending: Signal<boolean>;
+  /** True before the first call and after `reset()`. */
   readonly isIdle: Signal<boolean>;
+  /** True once the latest call succeeded, whatever it returned. */
   readonly isSuccess: Signal<boolean>;
+  /** True once the latest call failed, until a new one starts. */
   readonly isError: Signal<boolean>;
   /** Inputs of the calls still in flight, in call order, superseded and queued ones included: `input()` only tracks the latest call. */
   readonly pendingInputs: Signal<readonly TInput[]>;
+  /** `status()`, `value()` and `error()` read together: checking its `status` narrows the other two. */
   readonly snapshot: Signal<MutationSnapshot<TOutput, TError>>;
   /** Checks `value() !== undefined`. Always false for a `void` mutation: check `isSuccess()` instead. */
   hasValue(): this is MutationRef<TInput, TOutput, TError, Exclude<TOutput, undefined>> & { hasValue(): true };

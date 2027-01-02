@@ -2,8 +2,9 @@ import type { Injector, Resource } from '@angular/core';
 
 declare const mutationBrand: unique symbol;
 
-/** `reload: true` reloads the source after a success instead of writing the response, e.g. a `204`. */
+/** Options of `insert()`, `update()` and `remove()`. */
 export interface PredictedMutationOptions {
+  /** `true` reloads the source after a success instead of writing the response, e.g. a `204`. */
   reload?: boolean;
 }
 

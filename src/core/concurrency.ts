@@ -1,5 +1,5 @@
 import { callAsPromise, createWriteQueue, writeQueueOf, type QueuedCall } from './mutation-queue.js';
-import type { MutationOptions, QueueConcurrency, QueueLatestConcurrency } from './mutation.types.js';
+import type { MutationConcurrency, QueueConcurrency, QueueLatestConcurrency } from './mutation.types.js';
 
 /** What a gate knows of a call: the queue key comes from its input. */
 interface GateCall<TInput> extends QueuedCall {
@@ -12,9 +12,7 @@ export interface ConcurrencyGate<TInput> {
   run<T>(task: () => Promise<T>, call: GateCall<TInput>): Promise<T>;
 }
 
-export function createConcurrencyGate<TInput>(
-  concurrency: MutationOptions<TInput, unknown>['concurrency'],
-): ConcurrencyGate<TInput> {
+export function createConcurrencyGate<TInput>(concurrency: MutationConcurrency<TInput> | undefined): ConcurrencyGate<TInput> {
   switch (concurrency) {
     case 'queue':
       return createQueueGate({ mode: 'queue' });

@@ -61,7 +61,7 @@ export type PredictedKeyOption<TEntity> =
   | ((entity: Partial<TEntity>) => PredictedKey | undefined);
 
 /** The key a `key` option reads from an entity. */
-export type PredictedKeyFrom<TEntity, TKeyOption> = TKeyOption extends (entity: never) => infer TKey
+type PredictedKeyFrom<TEntity, TKeyOption> = TKeyOption extends (entity: never) => infer TKey
   ? TKey
   : TKeyOption extends readonly unknown[]
     ? { readonly [I in keyof TKeyOption]: NonNullable<TEntity[TKeyOption[I] & keyof TEntity]> }

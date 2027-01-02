@@ -1,6 +1,6 @@
 import type { MutationCallbackContext, MutationOptions } from './mutation.types.js';
 
-/** What `createMutation()` needs from `mutation()` or an adapter. Not exported from any entry point. */
+/** What `createMutation()` needs from `mutation()` or an adapter. */
 export interface MutationAdapter<TInput, TOutput, TExtra extends object> {
   createContext(): TExtra;
   run(input: TInput, call: AdapterCall<TExtra>): Promise<TOutput>;
@@ -14,7 +14,6 @@ interface AdapterCall<TExtra> {
   readonly context: TExtra;
 }
 
-/** For an adapter that adds nothing to the callbacks' context. */
 export type NoExtraContext = Record<never, never>;
 export const noExtraContext = (): NoExtraContext => ({});
 

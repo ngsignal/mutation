@@ -28,7 +28,6 @@ type ConfirmedCall = { readonly change: Change; readonly call: CallRef } & (
   | { readonly owesReload: false; readonly sourceValue: unknown }
 );
 
-/** Whether a confirmed call still shows over `sourceValue`: until the reload it waits for ends. */
 function showsOver(call: ConfirmedCall, sourceValue: unknown): boolean {
   return call.owesReload || call.sourceValue === sourceValue;
 }
@@ -39,12 +38,10 @@ interface Source<T> extends Resource<T> {
   update(updater: (value: T) => T): void;
 }
 
-/** A view: its source, and the changes its mutations make to it. */
 interface View extends KeyedChanges {
   readonly source: Source<unknown>;
 }
 
-/** What a view remembers of its calls: the successful ones waiting for a reload, and whether one is wanted. */
 interface Tracking {
   readonly confirmed: WritableSignal<readonly ConfirmedCall[]>;
   readonly reloadWanted: WritableSignal<boolean>;
@@ -167,14 +164,13 @@ function trackOutdatedCalls({ source, changes }: View, confirmed: Signal<readonl
       ],
     }),
     computation: ({ isLoading }, previous) =>
-      previous && !(isLoading && !previous.source.isLoading) ? previous.value : new WeakSet(previous?.source.calls),
+      previous && (!isLoading || previous.source.isLoading) ? previous.value : new WeakSet(previous?.source.calls),
   });
   // Read at each change, even while nothing reads the view.
   effect(() => void outdated(), { injector });
   return outdated.asReadonly();
 }
 
-/** What the view last knew of its source and its creations. */
 interface LoadState {
   readonly isLoading: boolean;
   readonly calls: readonly CallRef[];

@@ -13,7 +13,6 @@ interface OutputOf<TOutput> {
 
 export type KeyOf = (entity: unknown) => unknown;
 
-/** The changes a view applies, and how it reads the key of an entity. */
 export interface KeyedChanges {
   readonly changes: readonly Change[];
   readonly key: KeyOf;
@@ -60,7 +59,6 @@ function comparableKey(key: unknown): unknown {
   return Array.isArray(key) ? JSON.stringify(key) : key;
 }
 
-/** Reads the key of an entity, as compared, from the `key` option. */
 export function keyReader(option: PredictedKeyOption<unknown>): KeyOf {
   const read = rawKeyReader(option);
   return (entity) => comparableKey(read(entity));
@@ -85,7 +83,6 @@ export function isEntity(value: unknown): value is object {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-/** The key an input stands for: an entity gives its key, a key is itself. */
 export function keyOfInput(input: unknown, key: KeyOf): unknown {
   return isEntity(input) ? key(input) : comparableKey(input);
 }

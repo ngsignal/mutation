@@ -1,7 +1,6 @@
 import { neverSentError } from './abort-error.js';
 import type { MutationQueue } from './mutation.types.js';
 
-/** What a queue knows of a call. */
 export interface QueuedCall {
   readonly abortSignal: AbortSignal;
   /** Resolves once the call has settled and run its callbacks. */
@@ -25,7 +24,7 @@ interface QueueSettings {
   readonly latestOnly?: object | undefined;
 }
 
-/** What a `MutationQueue` is at runtime. Not exported from any entry point. */
+/** What a `MutationQueue` is at runtime. */
 export interface WriteQueue {
   /** In call order. */
   readonly turns: ReadonlySet<Turn>;
@@ -138,7 +137,6 @@ export function createWriteQueue(): WriteQueue {
       .at(-1);
   }
 
-  /** Runs `task` when its turn comes, once `delay` ms have passed. */
   function takeTurn<T>(task: () => Promise<T>, delay: number, place: Omit<QueuedTurn, 'phase' | 'send'>): Promise<T> {
     const { abortSignal, finished } = place.call;
     return new Promise<T>((resolve, reject) => {

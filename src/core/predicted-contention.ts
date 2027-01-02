@@ -2,7 +2,6 @@ import { untracked } from '@angular/core';
 import { callClock, pendingCallsOf, type CallRef, type SettledCall } from './call-listeners.js';
 import { isEntity, keyOfInput, type Change, type KeyedChanges } from './predicted-changes.js';
 
-/** When a call was in flight, and what it touched. */
 interface Flight {
   readonly keys: readonly unknown[];
   readonly sentAt: number;

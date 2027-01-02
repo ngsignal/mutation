@@ -24,7 +24,6 @@ export interface Call<TInput> extends CallRef {
 interface ActiveCall {
   readonly controller: AbortController;
   readonly removeTask: () => void;
-  /** Leaves the `MutationScope` the call joined. Called once, when the call leaves `activeCalls`. */
   readonly leaveScope: () => void;
 }
 
@@ -133,7 +132,6 @@ export function createCallTracker<TInput>(
       return call;
     },
     isLatest: (call: Call<TInput>) => call === latest,
-    /** The calls behind `pendingInputs()`, in the same order. */
     pendingCalls: (): readonly Call<TInput>[] => Array.from(activeCalls.keys()),
     abortAll,
   };

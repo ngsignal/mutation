@@ -18,8 +18,17 @@ export interface QueueConcurrency<TInput = unknown> {
   readonly mode: 'queue';
   /** A `mutationQueue()`, to order the calls with those of the other mutations given the same one. */
   readonly queue?: MutationQueue;
-  /** The key of a call, e.g. the id of the entity it writes: calls with different keys run at once. */
+  /**
+   * The key of a call, e.g. the id of the entity it writes: calls with different keys run at once.
+   * Without it, a call waits for every key, and the calls after it wait for it.
+   */
   readonly key?: (input: TInput) => string | number;
+}
+
+interface DropConcurrency<TInput> {
+  readonly mode: 'drop';
+  /** The key of a call, e.g. the id of the row it deletes: only a call with the same key drops it. */
+  readonly key: (input: TInput) => string | number;
 }
 
 interface QueueLatestSettings<TInput> {
@@ -56,6 +65,17 @@ interface BoundedDebounce {
 
 /** `concurrency` option for `'queue-latest'` with settings: `{ mode: 'queue-latest' }` alone is `'queue-latest'`. */
 export type QueueLatestConcurrency<TInput = unknown> = QueueLatestSettings<TInput> & (BoundedDebounce | { readonly maxWait?: undefined });
+
+/** The `concurrency` option of a mutation, e.g. to type settings shared by several mutations. */
+export type MutationConcurrency<TInput = unknown> =
+  | 'parallel'
+  | 'queue'
+  | 'queue-latest'
+  | 'drop'
+  | QueueConcurrency<TInput>
+  | QueueLatestConcurrency<TInput>
+  | DropConcurrency<TInput>
+  | MutationQueue;
 
 /** Last argument of `onSuccess`, `onError` and `onSettled`. */
 export interface MutationCallbackContext {
@@ -98,28 +118,20 @@ export interface MutationOptions<
     context: TContext,
   ) => void;
   /**
-   * `'parallel'` (the default): calls run at once. `'queue'`: one at a time, in call order. `'drop'`:
-   * a call made while one is in flight rejects at once (`'Dropped'`). `{ mode: 'drop', key }`: the
-   * same, per key, e.g. one delete at a time for each row of a list. `'queue-latest'`: `'queue'`
-   * with one waiting call at most; a newer call replaces it (`'Replaced'`, never sent). Only for
-   * writes carrying the whole state (autosave with `PUT`). `{ mode: 'queue-latest', debounce }`: the
-   * same, each call waiting `debounce` ms after its `mutate()` before it is sent, and `maxWait` ms at
-   * most if edits never pause. Add a `key` when the mutation saves several documents: each one then
-   * has its own waiting call, and a `queue` to order the saves with other writes, e.g. a delete.
+   * What a call does while others are in flight:
+   * - `'parallel'` (the default): runs at once.
+   * - `'queue'`: one at a time, in call order.
+   * - `'queue-latest'`: `'queue'` with one waiting call at most; a newer call replaces it
+   *   (`'Replaced'`, never sent). Only for writes carrying the whole state (autosave with `PUT`).
+   * - `'drop'`: a call made while one is in flight rejects at once (`'Dropped'`).
+   * - a `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
+   *   same queue.
    *
-   * A `mutationQueue()`: one at a time, in call order, with the calls of every mutation given the
-   * same queue. `{ mode: 'queue', queue, key }`: the same, per key, e.g. one queue per entity id; a call given the
-   * queue without a key waits for every key, and the calls after it wait for it.
+   * An object adds settings to a mode, e.g. `{ mode: 'queue', queue, key }` for one queue per entity id,
+   * `{ mode: 'drop', key }` for one delete at a time for each row of a list, or
+   * `{ mode: 'queue-latest', debounce }` to save once typing pauses.
    */
-  concurrency?:
-    | 'parallel'
-    | 'queue'
-    | 'queue-latest'
-    | 'drop'
-    | { readonly mode: 'drop'; readonly key: (input: TInput) => string | number }
-    | QueueConcurrency<TInput>
-    | QueueLatestConcurrency<TInput>
-    | MutationQueue;
+  concurrency?: MutationConcurrency<TInput>;
   /** Needed outside an injection context. Destroying it resets a mutation with calls in flight. */
   injector?: Injector;
   /** Names the state signals in Angular DevTools: `'save'` gives `save.status`, `save.value`, … */

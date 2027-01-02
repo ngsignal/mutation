@@ -12,7 +12,7 @@ import { describeOutcome, expectedOutcome, overlappingConflicts, startQueueRun, 
 import { isObserved } from '../testing/rxjs';
 import { mutation } from './mutation';
 import { mutationQueue, sendableTurns, writeQueueOf, type Turn } from './mutation-queue';
-import type { MutationOptions } from './mutation.types';
+import type { MutationConcurrency } from './mutation.types';
 
 let httpTesting: HttpTestingController;
 
@@ -538,7 +538,7 @@ describe('mutationQueue() with a key', () => {
     createMutation<Draft, string>({ mutationFn, concurrency: { mode: 'drop', queue, key } });
     // @ts-expect-error the mode is missing
     createMutation<Draft, string>({ mutationFn, concurrency: { queue, key } });
-    expectTypeOf({ mode: 'queue', queue, key } as const).toExtend<MutationOptions<Draft, string>['concurrency']>();
+    expectTypeOf({ mode: 'queue', queue, key } as const).toExtend<MutationConcurrency<Draft>>();
   });
 
   it('queues per key without a mutationQueue()', async () => {

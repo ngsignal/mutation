@@ -1,5 +1,5 @@
 import { expectTypeOf } from 'vitest';
-import type { MutationCallbackContext, MutationOptions, MutationRef, QueueLatestConcurrency } from './mutation.types';
+import type { MutationCallbackContext, MutationConcurrency, MutationOptions, MutationRef, QueueLatestConcurrency } from './mutation.types';
 
 describe('MutationOptions', () => {
   type Options = Required<MutationOptions<string, number, Error>>;
@@ -16,6 +16,21 @@ describe('MutationOptions', () => {
 
   it('types isLatest as a boolean', () => {
     expectTypeOf<MutationCallbackContext['isLatest']>().toEqualTypeOf<boolean>();
+  });
+});
+
+describe('MutationConcurrency', () => {
+  it('types settings shared by several mutations, without as const', () => {
+    const perName: MutationConcurrency<{ name: string }> = {
+      mode: 'queue',
+      key: (input) => {
+        expectTypeOf(input).toEqualTypeOf<{ name: string }>();
+        return input.name;
+      },
+    };
+
+    expectTypeOf(perName).toExtend<MutationOptions<{ name: string; age: number }, void>['concurrency']>();
+    expectTypeOf(perName).not.toExtend<MutationOptions<{ age: number }, void>['concurrency']>();
   });
 });
 

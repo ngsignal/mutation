@@ -5,7 +5,6 @@ import type { MutationCallbackContext, MutationOptions, MutationRef } from '../c
 /** `httpResource()`'s request, except `method` is required and there is no `transferCache`, which only applies to reads. */
 // Derived from HttpResourceRequest so it can't drift from what Angular accepts.
 export type HttpMutationRequest = Omit<HttpResourceRequest, 'method' | 'transferCache'> & {
-  // `string & {}` keeps autocompletion for the common methods while still accepting any string.
   method: 'POST' | 'PUT' | 'PATCH' | 'DELETE' | (string & {});
 };
 

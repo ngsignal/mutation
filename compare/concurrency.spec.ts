@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import * as fc from 'fast-check';
-import type { MutationOptions, MutationQueue } from '../src/index';
+import type { MutationConcurrency, MutationQueue } from '../src/index';
 import { numRuns, versions, type Library } from './versions';
 
 interface Write {
@@ -10,14 +10,12 @@ interface Write {
   readonly chained: number;
 }
 
-type Concurrency = MutationOptions<Write, string>['concurrency'];
-
 const key = (write: Write) => write.doc;
 const perMutation = (mutation: number) => `mutation ${mutation}`;
 const perKey = (mutation: number, { doc }: Write) => `mutation ${mutation}, key ${doc}`;
 
 interface Mode {
-  readonly concurrency: (queue: MutationQueue, mutation: number) => Concurrency;
+  readonly concurrency: (queue: MutationQueue, mutation: number) => MutationConcurrency<Write>;
   /** The calls whose order is promised. Two calls of different lanes may leave in any order. */
   readonly laneOf: (mutation: number, write: Write) => string;
 }

@@ -17,7 +17,7 @@ import { countDestroyListeners, createDeferred, nextTask, outcomeAfterATask, seq
 import { mutation } from './mutation';
 import { mutationQueue } from './mutation-queue';
 import { MutationScope, provideMutationScope } from './mutation-scope';
-import type { MutationOptions } from './mutation.types';
+import type { MutationConcurrency, MutationOptions } from './mutation.types';
 
 /** An injector standing for a route's `providers`, child of `parent` (the root injector by default). */
 function createScopeInjector(providers: Provider[] = [provideMutationScope()], parent?: EnvironmentInjector) {
@@ -746,8 +746,7 @@ describe('with the Router', () => {
 });
 
 describe('MutationScope invariant', () => {
-  type Concurrency = NonNullable<MutationOptions<void, string>['concurrency']>;
-  const concurrencyArb = fc.constantFrom<Concurrency>('parallel', 'queue', 'queue-latest', 'drop');
+  const concurrencyArb = fc.constantFrom<MutationConcurrency>('parallel', 'queue', 'queue-latest', 'drop');
   const stepArb = fc.record({
     kind: fc.constantFrom('mutate', 'settle', 'reset', 'destroy'),
     target: fc.integer({ min: 0, max: 1 }),

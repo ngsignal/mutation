@@ -6,6 +6,7 @@ export { predictedResource } from './core/predicted.js';
 export { insert, update, remove } from './core/predicted-changes.js';
 export type {
   MutationCallbackContext,
+  MutationConcurrency,
   MutationOptions,
   MutationQueue,
   MutationRef,

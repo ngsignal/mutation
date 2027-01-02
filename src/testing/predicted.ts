@@ -1,6 +1,6 @@
 import { resourceFromSnapshots, signal, untracked, type Resource, type ResourceSnapshot } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import type { MutationOptions } from '../core/mutation.types';
+import type { MutationConcurrency } from '../core/mutation.types';
 import { predictedResource } from '../core/predicted';
 import type { PredictedMutation, PredictedResource } from '../core/predicted.types';
 import { createDeferred, createMutation, nextTask } from './mutation';
@@ -41,7 +41,7 @@ export function fakeSource<T>(initial: ResourceSnapshot<T>) {
 
 /** A mutation whose calls each wait for the test to settle them, oldest first. By default, the server echoes the input. */
 export function controlledMutation<TInput, TOutput = TInput>(
-  options: { onSuccess?: () => void; concurrency?: MutationOptions<TInput, TOutput>['concurrency'] } = {},
+  options: { onSuccess?: () => void; concurrency?: MutationConcurrency<TInput> } = {},
 ) {
   const pending: { deferred: ReturnType<typeof createDeferred<TOutput>>; input: TInput }[] = [];
   const ref = createMutation<TInput, TOutput>({

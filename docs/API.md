@@ -170,6 +170,8 @@ The mode decides what happens to a second call while one is still in flight:
 | Tune an autosave                                | `{ mode: 'queue-latest', key?, queue?, debounce?, maxWait? }` |
 | Ignore a double submit per row                  | `{ mode: 'drop', key }`                                      |
 
+To share settings between mutations, type them: `const perDoc: MutationConcurrency<Doc> = { mode: 'queue', queue, key }`.
+
 - **`key`** reads an id from the input. A call only waits for, replaces or is dropped by a call with the
   same key. On a shared queue, a call without a key waits for every key, and every key waits for it.
 - **`queue`** is a `mutationQueue()`: one call at a time, or one per key, among all the mutations given it.

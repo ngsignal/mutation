@@ -51,8 +51,7 @@ A change that breaks one is a bug, even if every spec passes. Changing one is a 
 - **Calls of one key leave in call order**, whichever mutation of a shared queue makes them
   (`mutation-queue.spec.ts`).
 - **`predictedResource()` never keeps an older response over a newer value**: in doubt, it reloads
-  (`predicted-contention.spec.ts`, `predicted.spec.ts`). Known gap: a write sent during a load that the
-  server reads after another user's newer write.
+  (`predicted-contention.spec.ts`, `predicted.spec.ts`).
 
 ## Commands
 

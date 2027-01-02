@@ -329,7 +329,7 @@ never shows in between. The source reloads instead:
 - when another call on the same entity was in flight at the same time (for `insert()`, any other
   creation): their responses may land out of order. A call waiting in a queue isn't in flight: a
   `mutationQueue()` keyed by entity writes every response;
-- when the request left before the view was created or before a load started, e.g. a save still
+- when the request left before the view was created, or before a load ended, e.g. a save still
   pending when its page opens or when a filter changes: the source may already hold a newer write;
 - when the response reaches nothing: no key, an entity not in the list, an empty
   body for `insert()` or `update()`;

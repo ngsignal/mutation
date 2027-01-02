@@ -46,6 +46,8 @@ export function trackContention({ changes, key }: KeyedChanges) {
 
   // When the source was last asked for its value, here or before the view was created.
   let sourceReadAt = callClock.now();
+  // The load may have read them, then a newer write.
+  const sentDuringLoad = new WeakSet<CallRef>();
   // Keys and dates only: the history can outlive a call, and must not retain its input.
   let settledFlights: readonly Flight[] = [];
 
@@ -60,14 +62,17 @@ export function trackContention({ changes, key }: KeyedChanges) {
     loadStarted(): void {
       sourceReadAt = callClock.now();
     },
+    sentWhileLoading(call: CallRef): void {
+      sentDuringLoad.add(call);
+    },
     /**
      * Whether the response of a settled call can't be written: the call overlapped another one on the
      * same entity, a prediction on it still awaits a reload, or the source may hold a newer write,
-     * read after the call left. One that never landed can't be placed in time: it counts as contended.
+     * from a load the call overlapped. One that never landed can't be placed in time: it counts as contended.
      */
     isContended(change: Change, settled: SettledCall, awaiting: readonly { readonly change: Change; readonly call: CallRef }[]): boolean {
       const own = flightOf(change, settled);
-      if (!own || own.sentAt <= sourceReadAt) {
+      if (!own || own.sentAt <= sourceReadAt || sentDuringLoad.has(settled.call)) {
         return true;
       }
       const sharesKey = (previous: { readonly change: Change; readonly call: CallRef }) =>

@@ -631,7 +631,32 @@ describe('with real resources', () => {
     expect(loader).toHaveBeenCalledTimes(3);
   });
 
-  it('writes the response of a call sent after the last load started', async () => {
+  it('reloads for a write sent during a load, which may have read a newer one', async () => {
+    const loads: ReturnType<typeof createDeferred<User[]>>[] = [];
+    const rename = controlledMutation<User>();
+    const users = TestBed.runInInjectionContext(() => predictedResource(realResource(loads), { key: 'id', mutations: [update(rename.ref)] }));
+    await flush();
+    loads[0].resolve([ada]);
+    await flush();
+    users.reload();
+    await flush();
+
+    // The server applies this rename, then another client's, then reads the list.
+    const newer = { id: 'a', name: 'Ada Lovelace' };
+    void rename.ref.mutate({ id: 'a', name: 'Ada L.' });
+    loads[1].resolve([newer]);
+    await nextTask();
+    // Lands before the effects have seen the load end.
+    await rename.succeed();
+    await flush();
+    expect(loads).toHaveLength(3);
+    loads[2].resolve([newer]);
+    await flush();
+
+    expect(users.snapshot()).toEqual(resolved([newer]));
+  });
+
+  it('writes the response of a call sent after the last load ended', async () => {
     const rename = controlledMutation<User>();
     const loader = vi.fn(async () => [ada]);
     const users = TestBed.runInInjectionContext(() => predictedResource(resource({ loader }), { key: 'id', mutations: [update(rename.ref)] }));
@@ -726,7 +751,7 @@ describe('with real resources', () => {
       expect(users.value()).toEqual([bob]);
     });
 
-    it('still shows and writes a creation made during the first load', async () => {
+    it('still shows a creation made during the first load, and reloads', async () => {
       const loads: ReturnType<typeof createDeferred<User[]>>[] = [];
       const create = controlledMutation<User>();
       const users = TestBed.runInInjectionContext(() =>
@@ -739,7 +764,10 @@ describe('with real resources', () => {
       expect(users.value()).toEqual([ada, cleo]);
 
       await settled(create.succeed());
-      expect(users.snapshot()).toEqual({ status: 'local', value: [ada, cleo] });
+      expect(users.snapshot()).toEqual({ status: 'reloading', value: [ada, cleo] });
+      loads[1].resolve([ada, cleo]);
+      await flush();
+      expect(users.snapshot()).toEqual(resolved([ada, cleo]));
     });
   });
 

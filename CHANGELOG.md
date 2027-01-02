@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Fix: `predictedResource()` reloads for a write sent while its source is loading, instead of writing its
+  response: a slow one could replace a newer value that load had read, e.g. another user's.
+
 ## 0.18.0
 
 - **Breaking:** a queue per key takes its mode: `{ mode: 'queue', queue, key }` instead of `{ queue, key }`.

@@ -117,9 +117,12 @@ function trackCalls(
 
   const stops = changes.map((change) =>
     onMutationCalls(change.pendingInputs, {
-      sent: () => {
-        // Seen now: the params may change before the next effect.
+      sent: (call) => {
+        // Seen now: the params may change, or the load end, before the next effect.
         untracked(outdated);
+        if (untracked(source.isLoading)) {
+          contention.sentWhileLoading(call);
+        }
       },
       aborted: () => {
         contention.aborted();

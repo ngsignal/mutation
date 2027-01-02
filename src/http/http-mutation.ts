@@ -6,27 +6,27 @@ import { toAbortablePromise } from '../internal/to-abortable-promise.js';
 import { HttpMutationParseError } from './http-mutation-parse-error.js';
 import type { HttpMutationFn, HttpMutationOptions, HttpMutationRef, HttpMutationRequest } from './http-mutation.types.js';
 import { createHttpResponseState, type HttpCallContext } from './http-response-state.js';
-import { sendRequest, type ResponseType } from './send-request.js';
+import { sendRequest, type BodyOf } from './send-request.js';
 
-function readBody<TOutput>(response: HttpResponse<unknown>, parse: ((raw: never) => TOutput) | undefined): TOutput {
+function readBody<TRaw, TOutput>(response: HttpResponse<unknown>, parse: ((raw: TRaw) => TOutput) | undefined): TOutput {
   if (!parse) {
     return response.body as TOutput;
   }
   try {
-    return parse(response.body as never);
+    return parse(response.body as TRaw);
   } catch (cause) {
     throw new HttpMutationParseError(response, cause);
   }
 }
 
-function makeHttpMutationFn(responseType: ResponseType) {
-  // Named so that injection-context errors mention `httpMutation`, for every variant. `never`: each
-  // public signature narrows `parse`'s raw body type, which the body satisfies at runtime.
+function makeHttpMutationFn<TType extends keyof BodyOf>(responseType: TType) {
+  type Options<TInput, TOutput, TError> = HttpMutationOptions<TInput, TOutput, TError, BodyOf[TType]>;
+  // Named so that injection-context errors mention `httpMutation`, for every variant.
   return function httpMutation<TInput, TOutput, TError>(
-    requestOrOptions: HttpMutationOptions<TInput, TOutput, TError, never>['request'] | HttpMutationOptions<TInput, TOutput, TError, never>,
-    shorthandOptions?: Omit<HttpMutationOptions<TInput, TOutput, TError, never>, 'request'>,
+    requestOrOptions: Options<TInput, TOutput, TError>['request'] | Options<TInput, TOutput, TError>,
+    shorthandOptions?: Omit<Options<TInput, TOutput, TError>, 'request'>,
   ): HttpMutationRef<TInput, TOutput, TError> {
-    const options: HttpMutationOptions<TInput, TOutput, TError, never> =
+    const options: Options<TInput, TOutput, TError> =
       typeof requestOrOptions === 'function' ? { ...shorthandOptions, request: requestOrOptions } : requestOrOptions;
     const { request, parse, ...mutationOptions } = options;
     const injector = resolveInjector(options, httpMutation);
